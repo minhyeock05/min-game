@@ -508,12 +508,15 @@
             };
         }
 
+        let lastAppliedUpdatedAt = 0;
+
         window.syncOnlineRoomState = async function (extraAction = null) {
             if (state.mode !== 'online') return;
             if (extraAction) {
                 state.lastAction = { ...extraAction, id: `${Date.now()}_${Math.random()}` };
             }
             const payload = serializeGameState();
+            lastAppliedUpdatedAt = payload.updatedAt;
 
             // 1) 같은 브라우저 다른 탭/창 동기화
             if (state.roomCode && localBroadcast) {
@@ -531,7 +534,7 @@
                         type: 'SYNC_STATE',
                         senderTeam: state.myTeam,
                         payload
-                    }), { qos: 1, retain: true });
+                    }), { qos: 1, retain: false });
                 } catch (e) {}
                 return;
             }
@@ -548,7 +551,15 @@
             }
         };
 
-        function applyIncomingRemoteState(data) {
+        function applyIncomingRemoteState(data, forceApply = false) {
+            if (!data) return;
+            if (!forceApply && data.updatedAt && data.updatedAt < lastAppliedUpdatedAt) {
+                return;
+            }
+            if (data.updatedAt) {
+                lastAppliedUpdatedAt = data.updatedAt;
+            }
+
             if (data.lastAction) {
                 try {
                     const parsedAction = JSON.parse(data.lastAction);
@@ -713,10 +724,13 @@
             const client = await connectToMqttBroker(0);
             const shortCode = generateRoomCode();
             const topic = `${MQTT_TOPIC_PREFIX}${shortCode}`;
-            const joinedTeams = new Set([0]);
+            const metaTopic = `${MQTT_TOPIC_PREFIX}${shortCode}/meta`;
+            // 각 슬롯(1: 청팀, 2: 녹팀)을 점유한 clientKey 기록
+            const slotOwners = { 0: 'HOST', 1: null, 2: null };
 
             mqttClient = client;
             isMqttRoomMode = true;
+            lastAppliedUpdatedAt = 0;
 
             startNewGame('online', { roomCode: shortCode, myTeam: 0, playerCount, skipModalClose: true });
 
@@ -726,6 +740,19 @@
                 } catch (e) {}
             }
 
+            const publishRoomSnapshot = () => {
+                const joinedCount = Object.values(slotOwners).filter(Boolean).length;
+                const payload = serializeGameState();
+                client.publish(metaTopic, JSON.stringify({
+                    type: 'ROOM_META',
+                    roomCode: shortCode,
+                    playerCount: state.playerCount,
+                    slotOwners,
+                    joinedCount,
+                    payload
+                }), { qos: 1, retain: true });
+            };
+
             client.subscribe(topic, { qos: 1 });
 
             client.on('message', (recvTopic, rawBuf) => {
@@ -734,29 +761,56 @@
                     const msg = JSON.parse(rawBuf.toString());
                     if (!msg) return;
 
-                    if (msg.type === 'GUEST_JOIN') {
-                        if (msg.team !== undefined) joinedTeams.add(msg.team);
+                    if (msg.type === 'JOIN_REQUEST' && msg.clientKey) {
+                        let assigned = null;
+                        for (let t = 1; t < state.playerCount; t++) {
+                            if (slotOwners[t] === msg.clientKey) {
+                                assigned = t;
+                                break;
+                            }
+                        }
+                        if (assigned === null) {
+                            for (let t = 1; t < state.playerCount; t++) {
+                                if (!slotOwners[t]) {
+                                    slotOwners[t] = msg.clientKey;
+                                    assigned = t;
+                                    break;
+                                }
+                            }
+                        }
+
+                        const joinedCount = Object.values(slotOwners).filter(Boolean).length;
                         const statusEl = document.getElementById('onlineConnectionStatus');
                         if (statusEl) {
-                            if (joinedTeams.size >= state.playerCount) {
+                            if (joinedCount >= state.playerCount) {
                                 statusEl.textContent = state.playerCount === 3
                                     ? '🟢 홍팀 · 청팀 · 녹팀 연결 완료'
                                     : '🟢 홍팀 · 청팀 실시간 연결 완료';
                                 statusEl.className = 'text-emerald-300 font-bold';
                             } else {
-                                statusEl.textContent = `⏳ 입장 현황 (${joinedTeams.size}/${state.playerCount}명)`;
+                                statusEl.textContent = `⏳ 입장 현황 (${joinedCount}/${state.playerCount}명)`;
                                 statusEl.className = 'text-amber-200 font-medium';
                             }
                         }
-                        window.syncOnlineRoomState();
+
+                        client.publish(topic, JSON.stringify({
+                            type: 'JOIN_ASSIGNED',
+                            clientKey: msg.clientKey,
+                            assignedTeam: assigned,
+                            playerCount: state.playerCount,
+                            joinedCount,
+                            payload: serializeGameState()
+                        }), { qos: 1, retain: false });
+
+                        publishRoomSnapshot();
                     } else if (msg.type === 'SYNC_STATE' && msg.senderTeam !== 0 && msg.payload) {
                         applyIncomingRemoteState(msg.payload);
+                        publishRoomSnapshot();
                     }
                 } catch (e) {}
             });
 
-            // 초기 방 상태를 브로커에 유지(retained)하여 상대가 언제든 즉시 입장 가능하도록 게시
-            await window.syncOnlineRoomState();
+            publishRoomSnapshot();
 
             document.getElementById('modeModal').classList.add('hidden');
             setOnlineModalMessage('');
@@ -774,83 +828,132 @@
             closeRealtimeBroker();
             const client = await connectToMqttBroker(0);
             const topic = `${MQTT_TOPIC_PREFIX}${shortCode}`;
+            const metaTopic = `${MQTT_TOPIC_PREFIX}${shortCode}/meta`;
+            const myClientKey = `guest_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
             mqttClient = client;
             isMqttRoomMode = true;
+            lastAppliedUpdatedAt = 0;
 
             return new Promise((resolve, reject) => {
                 let joined = false;
-                let assignedTeam = 1;
+                let myAssignedTeam = null;
+                let retryTimer = null;
+
+                const cleanupTimers = () => {
+                    if (retryTimer) {
+                        clearInterval(retryTimer);
+                        retryTimer = null;
+                    }
+                };
 
                 const timeout = setTimeout(() => {
                     if (joined) return;
+                    cleanupTimers();
                     closeRealtimeBroker();
                     reject(new Error('해당 6자리 방 코드를 찾을 수 없습니다. 방장이 먼저 방을 만들었는지 확인해주세요.'));
-                }, 7000);
+                }, 8000);
+
+                const completeJoin = (assignedTeam, roomPlayerCount, initialPayload, joinedCount) => {
+                    if (joined) return;
+                    if (assignedTeam === null || assignedTeam === undefined || assignedTeam >= roomPlayerCount) {
+                        joined = true;
+                        clearTimeout(timeout);
+                        cleanupTimers();
+                        closeRealtimeBroker();
+                        reject(new Error('이미 정원이 모두 찬 방입니다.'));
+                        return;
+                    }
+
+                    joined = true;
+                    myAssignedTeam = assignedTeam;
+                    clearTimeout(timeout);
+                    cleanupTimers();
+
+                    startNewGame('online', {
+                        roomCode: shortCode,
+                        myTeam: assignedTeam,
+                        playerCount: roomPlayerCount,
+                        skipModalClose: true
+                    });
+                    if (initialPayload) {
+                        applyIncomingRemoteState(initialPayload, true);
+                    }
+
+                    document.getElementById('modeModal').classList.add('hidden');
+                    setOnlineModalMessage('');
+                    updateOnlineBanner(shortCode, assignedTeam);
+
+                    const statusEl = document.getElementById('onlineConnectionStatus');
+                    if (statusEl) {
+                        if (joinedCount >= roomPlayerCount) {
+                            statusEl.textContent = roomPlayerCount === 3
+                                ? '🟢 홍팀 · 청팀 · 녹팀 연결 완료'
+                                : '🟢 홍팀 · 청팀 실시간 연결 완료';
+                            statusEl.className = 'text-emerald-300 font-bold';
+                        } else {
+                            statusEl.textContent = `⏳ 입장 현황 (${joinedCount || (assignedTeam + 1)}/${roomPlayerCount}명)`;
+                            statusEl.className = 'text-amber-200 font-medium';
+                        }
+                    }
+                    resolve();
+                };
 
                 client.on('message', (recvTopic, rawBuf) => {
-                    if (recvTopic !== topic) return;
                     try {
                         const msg = JSON.parse(rawBuf.toString());
                         if (!msg) return;
 
-                        if (msg.type === 'GUEST_JOIN' && !joined && msg.team === 1) {
-                            assignedTeam = 2;
-                        }
-
-                        if (msg.type === 'SYNC_STATE' && msg.payload) {
-                            if (!joined) {
-                                const roomPlayerCount = msg.payload.playerCount || 2;
-                                if (assignedTeam >= roomPlayerCount) {
-                                    joined = true;
-                                    clearTimeout(timeout);
-                                    closeRealtimeBroker();
-                                    reject(new Error('이미 정원이 모두 찬 방입니다.'));
-                                    return;
-                                }
-                                joined = true;
-                                clearTimeout(timeout);
-                                startNewGame('online', {
-                                    roomCode: shortCode,
-                                    myTeam: assignedTeam,
-                                    playerCount: roomPlayerCount,
-                                    skipModalClose: true
-                                });
-                                applyIncomingRemoteState(msg.payload);
-
-                                document.getElementById('modeModal').classList.add('hidden');
-                                setOnlineModalMessage('');
-                                updateOnlineBanner(shortCode, assignedTeam);
-
+                        if (recvTopic === topic) {
+                            if (msg.type === 'JOIN_ASSIGNED' && msg.clientKey === myClientKey && !joined) {
+                                completeJoin(msg.assignedTeam, msg.playerCount || 2, msg.payload, msg.joinedCount);
+                            } else if (msg.type === 'JOIN_ASSIGNED' && joined && msg.joinedCount && msg.playerCount) {
                                 const statusEl = document.getElementById('onlineConnectionStatus');
-                                if (statusEl) {
-                                    statusEl.textContent = roomPlayerCount === 3
-                                        ? '🟢 3인 온라인 방 입장 완료'
+                                if (statusEl && msg.joinedCount >= msg.playerCount) {
+                                    statusEl.textContent = msg.playerCount === 3
+                                        ? '🟢 홍팀 · 청팀 · 녹팀 연결 완료'
                                         : '🟢 홍팀 · 청팀 실시간 연결 완료';
                                     statusEl.className = 'text-emerald-300 font-bold';
                                 }
-
-                                client.publish(topic, JSON.stringify({ type: 'GUEST_JOIN', roomCode: shortCode, team: assignedTeam }), { qos: 1 });
-                                resolve();
-                            } else if (msg.senderTeam !== assignedTeam) {
+                            } else if (msg.type === 'SYNC_STATE' && joined && msg.senderTeam !== myAssignedTeam && msg.payload) {
                                 applyIncomingRemoteState(msg.payload);
+                            }
+                        } else if (recvTopic === metaTopic && !joined && msg.type === 'ROOM_META') {
+                            // 방장이 오프라인이거나 응답이 늦을 때 메타 정보로 빈 슬롯 확인 후 재요청
+                            const roomPlayerCount = msg.playerCount || 2;
+                            const owners = msg.slotOwners || {};
+                            let openSlot = null;
+                            for (let t = 1; t < roomPlayerCount; t++) {
+                                if (!owners[t]) {
+                                    openSlot = t;
+                                    break;
+                                }
+                            }
+                            if (openSlot === null) {
+                                completeJoin(null, roomPlayerCount, msg.payload, msg.joinedCount);
                             }
                         }
                     } catch (e) {}
                 });
 
-                client.subscribe(topic, { qos: 1 }, (err) => {
+                client.subscribe([topic, metaTopic], { qos: 1 }, (err) => {
                     if (err) {
                         clearTimeout(timeout);
+                        cleanupTimers();
                         closeRealtimeBroker();
                         reject(new Error('방 채널 구독에 실패했습니다. 다시 시도해주세요.'));
                         return;
                     }
-                    setTimeout(() => {
-                        if (!joined) {
-                            client.publish(topic, JSON.stringify({ type: 'GUEST_JOIN', roomCode: shortCode, team: assignedTeam }), { qos: 1 });
-                        }
-                    }, 350);
+                    const sendJoinReq = () => {
+                        if (joined) return;
+                        client.publish(topic, JSON.stringify({
+                            type: 'JOIN_REQUEST',
+                            roomCode: shortCode,
+                            clientKey: myClientKey
+                        }), { qos: 1, retain: false });
+                    };
+                    sendJoinReq();
+                    retryTimer = setInterval(sendJoinReq, 1200);
                 });
             });
         }
