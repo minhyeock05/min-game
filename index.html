@@ -652,6 +652,10 @@
 
                 if (myTeam === 0) {
                     window.syncOnlineRoomState();
+                } else {
+                    try {
+                        conn.send({ type: 'REQUEST_STATE', roomCode });
+                    } catch (e) {}
                 }
             };
 
@@ -663,7 +667,9 @@
 
             conn.on('data', (msg) => {
                 if (!msg) return;
-                if (msg.type === 'SYNC_STATE' && msg.payload) {
+                if (msg.type === 'REQUEST_STATE' && myTeam === 0) {
+                    window.syncOnlineRoomState();
+                } else if (msg.type === 'SYNC_STATE' && msg.payload) {
                     applyIncomingRemoteState(msg.payload);
                 }
             });
@@ -677,6 +683,19 @@
             });
         }
 
+        const PEER_OPTIONS = {
+            debug: 0,
+            config: {
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' },
+                    { urls: 'stun:stun2.l.google.com:19302' },
+                    { urls: 'stun:stun.cloudflare.com:3478' }
+                ],
+                iceCandidatePoolSize: 4
+            }
+        };
+
         function startPeerJsHostRoom() {
             return new Promise((resolve, reject) => {
                 if (typeof Peer === 'undefined') {
@@ -687,21 +706,12 @@
                 const shortCode = generateRoomCode();
                 const peerId = `${PEER_PREFIX}${shortCode}`;
 
-                const peer = new Peer(peerId, {
-                    debug: 0,
-                    config: {
-                        iceServers: [
-                            { urls: 'stun:stun.l.google.com:19302' },
-                            { urls: 'stun:stun1.l.google.com:19302' },
-                            { urls: 'stun:global.stun.twilio.com:3478' }
-                        ]
-                    }
-                });
+                const peer = new Peer(peerId, PEER_OPTIONS);
                 peerInstance = peer;
 
                 const timeout = setTimeout(() => {
                     reject(new Error('방 생성 시간이 초과되었습니다. 네트워크를 확인해주세요.'));
-                }, 8000);
+                }, 10000);
 
                 peer.on('open', () => {
                     clearTimeout(timeout);
@@ -730,6 +740,12 @@
                     bindPeerDataConnection(conn, 0, shortCode);
                 });
 
+                peer.on('disconnected', () => {
+                    if (peer && !peer.destroyed) {
+                        try { peer.reconnect(); } catch (e) {}
+                    }
+                });
+
                 peer.on('error', (err) => {
                     clearTimeout(timeout);
                     reject(err);
@@ -746,43 +762,46 @@
                 closePeerConnection();
                 const hostPeerId = `${PEER_PREFIX}${shortCode}`;
 
-                const peer = new Peer(undefined, {
-                    debug: 0,
-                    config: {
-                        iceServers: [
-                            { urls: 'stun:stun.l.google.com:19302' },
-                            { urls: 'stun:stun1.l.google.com:19302' },
-                            { urls: 'stun:global.stun.twilio.com:3478' }
-                        ]
-                    }
-                });
+                const peer = new Peer(undefined, PEER_OPTIONS);
                 peerInstance = peer;
+                let settled = false;
 
                 const timeout = setTimeout(() => {
+                    if (settled) return;
+                    settled = true;
                     closePeerConnection();
-                    reject(new Error('방을 찾을 수 없거나 연결 시간이 초과되었습니다. 방 코드를 다시 확인해주세요.'));
-                }, 8000);
+                    reject(new Error('연결 응답이 지연되고 있습니다. 방장이 방 화면을 켜둔 상태인지 확인 후 다시 입장해주세요.'));
+                }, 12000);
 
                 peer.on('open', () => {
-                    const conn = peer.connect(hostPeerId, { reliable: true });
+                    const conn = peer.connect(hostPeerId, {
+                        reliable: true,
+                        serialization: 'json'
+                    });
                     conn.on('open', () => {
+                        if (settled) return;
+                        settled = true;
                         clearTimeout(timeout);
                         startNewGame('online', { roomCode: shortCode, myTeam: 1, skipModalClose: true });
                         bindPeerDataConnection(conn, 1, shortCode);
                         resolve();
                     });
                     conn.on('error', (err) => {
+                        if (settled) return;
+                        settled = true;
                         clearTimeout(timeout);
-                        reject(err);
+                        reject(new Error('방장 기기와의 P2P 연결에 실패했습니다.'));
                     });
                 });
 
                 peer.on('error', (err) => {
+                    if (settled) return;
+                    settled = true;
                     clearTimeout(timeout);
                     if (err && err.type === 'peer-unavailable') {
                         reject(new Error('해당 6자리 방 코드를 찾을 수 없습니다. 방장이 먼저 방을 만들었는지 확인해주세요.'));
                     } else {
-                        reject(new Error('방 연결 중 오류가 발생했습니다. 다시 시도해주세요.'));
+                        reject(new Error(`방 연결 오류(${err?.type || 'network'}): 다시 시도해주세요.`));
                     }
                 });
             });
