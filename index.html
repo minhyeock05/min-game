@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>청사 윷놀이</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
     <style>
         body {
@@ -249,6 +249,9 @@
 
         <!-- 중앙 컬럼: 한지 윷놀이판 + 판 아래 보유한 윷 패 & 윷 던지기 버튼 -->
         <section class="w-full flex flex-col items-center gap-3.5 my-auto">
+            <!-- 3인 모드일 때 판 위쪽에 표시되는 녹팀 대기석 -->
+            <div id="boardCornerTeam2" class="hidden w-full max-w-[420px]"></div>
+
             <div class="w-full max-w-[620px] flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
                 <!-- 판 바깥 좌측(모바일 상단): 홍팀 대기석 -->
                 <div id="boardCornerTeam0" class="w-full sm:w-auto shrink-0"></div>
@@ -315,16 +318,21 @@
             <div class="text-4xl mb-2">🎲</div>
             <h2 class="text-2xl font-bold font-traditional text-[#2b211b] mb-1">전통 둥근 윷놀이</h2>
             <p class="text-xs sm:text-sm text-[#6b533e] mb-4">원하시는 대국 방식을 선택해주세요</p>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                <button onclick="startNewGame('ai')" class="p-4 rounded-xl bg-[#c83e37] hover:bg-[#b0322b] text-white font-bold shadow-md border-b-4 border-[#8c231e] transition flex flex-col items-center gap-1 cursor-pointer">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
+                <button onclick="startNewGame('ai')" class="p-3.5 rounded-xl bg-[#c83e37] hover:bg-[#b0322b] text-white font-bold shadow-md border-b-4 border-[#8c231e] transition flex flex-col items-center gap-1 cursor-pointer">
                     <span class="text-2xl">🤖</span>
-                    <span class="text-base">1인용 AI 대전</span>
-                    <span class="text-[11px] font-normal text-red-100">홍팀(나) vs 청팀(컴퓨터)</span>
+                    <span class="text-sm sm:text-base">1인용 AI</span>
+                    <span class="text-[10px] font-normal text-red-100">홍팀 vs 청팀(AI)</span>
                 </button>
-                <button onclick="startNewGame('pvp')" class="p-4 rounded-xl bg-[#235789] hover:bg-[#1b456e] text-white font-bold shadow-md border-b-4 border-[#143454] transition flex flex-col items-center gap-1 cursor-pointer">
+                <button onclick="startNewGame('pvp')" class="p-3.5 rounded-xl bg-[#235789] hover:bg-[#1b456e] text-white font-bold shadow-md border-b-4 border-[#143454] transition flex flex-col items-center gap-1 cursor-pointer">
                     <span class="text-2xl">👥</span>
-                    <span class="text-base">2인용 함께하기</span>
-                    <span class="text-[11px] font-normal text-blue-100">홍팀 vs 청팀 한 기기 플레이</span>
+                    <span class="text-sm sm:text-base">2인용 대전</span>
+                    <span class="text-[10px] font-normal text-blue-100">홍팀 vs 청팀</span>
+                </button>
+                <button onclick="startNewGame('pvp3')" class="p-3.5 rounded-xl bg-[#2f6f44] hover:bg-[#245735] text-white font-bold shadow-md border-b-4 border-[#193d25] transition flex flex-col items-center gap-1 cursor-pointer">
+                    <span class="text-2xl">👨‍👩‍👦</span>
+                    <span class="text-sm sm:text-base">3인용 대전</span>
+                    <span class="text-[10px] font-normal text-emerald-100">홍팀·청팀·녹팀</span>
                 </button>
             </div>
 
@@ -334,9 +342,14 @@
                     <span class="text-sm font-extrabold text-[#2b211b]">🌐 다른 기기와 실시간 대전</span>
                     <span id="onlineEngineBadge" class="text-[11px] text-[#7c5836] font-semibold">실시간 연결</span>
                 </div>
-                <button id="createOnlineRoomBtn" onclick="createOnlineRoom()" class="w-full py-2.5 px-3 rounded-xl bg-[#2f5d3a] hover:bg-[#24492d] text-white font-bold text-sm shadow border-b-4 border-[#1b3822] transition cursor-pointer">
-                    ➕ 새 온라인 방 만들기 (홍팀)
-                </button>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="createOnlineRoomBtn" onclick="createOnlineRoom(2)" class="py-2.5 px-2.5 rounded-xl bg-[#2f5d3a] hover:bg-[#24492d] text-white font-bold text-xs sm:text-sm shadow border-b-4 border-[#1b3822] transition cursor-pointer">
+                        ➕ 2인 방 만들기
+                    </button>
+                    <button id="createOnlineRoom3Btn" onclick="createOnlineRoom(3)" class="py-2.5 px-2.5 rounded-xl bg-[#2f6f44] hover:bg-[#245735] text-white font-bold text-xs sm:text-sm shadow border-b-4 border-[#193d25] transition cursor-pointer">
+                        ➕ 3인 방 만들기
+                    </button>
+                </div>
                 <div class="flex items-center gap-2">
                     <input id="joinRoomCodeInput" type="text" maxlength="6" placeholder="방 코드 6자리 입력"
                         class="flex-1 px-3 py-2 rounded-xl bg-white border border-[#bfa47a] text-sm font-bold tracking-widest uppercase text-center text-[#2b211b] focus:outline-none focus:ring-2 focus:ring-[#8c6239]" />
@@ -422,10 +435,10 @@
         // 같은 브라우저 내 다른 탭/창 실시간 통신용 채널 (6자리 코드 즉시 연결)
         const localBroadcast = ('BroadcastChannel' in window) ? new BroadcastChannel('cheongsa_yutnori_room') : null;
 
-        // PeerJS 기반 6자리 짧은 코드 실시간 P2P 통신 상태 (서로 다른 기기 간 즉시 연결)
-        let peerInstance = null;
-        let peerConn = null;
-        let isPeerJsMode = false;
+        // WSS(보안 웹소켓) 기반 6자리 짧은 코드 실시간 방 통신 상태 (NAT/방화벽 무관 즉시 연결)
+        let mqttClient = null;
+        let mqttHeartbeatTimer = null;
+        let isMqttRoomMode = false;
 
         function hasCloudConfig() {
             return (typeof __firebase_config !== 'undefined' && __firebase_config) || Boolean(CUSTOM_FIREBASE_CONFIG);
@@ -483,6 +496,7 @@
 
         function serializeGameState() {
             return {
+                playerCount: state.playerCount,
                 currentTurn: state.currentTurn,
                 throwsLeft: state.throwsLeft,
                 pendingMoves: JSON.stringify(state.pendingMoves),
@@ -509,10 +523,15 @@
                 } catch (e) {}
             }
 
-            // 2) 서로 다른 기기 PeerJS 6자리 코드 실시간 동기화
-            if (isPeerJsMode && peerConn && peerConn.open) {
+            // 2) 서로 다른 기기 WSS(MQTT) 6자리 코드 실시간 동기화
+            if (isMqttRoomMode && mqttClient && mqttClient.connected && state.roomCode) {
                 try {
-                    peerConn.send({ type: 'SYNC_STATE', payload });
+                    const topic = `${MQTT_TOPIC_PREFIX}${state.roomCode}`;
+                    mqttClient.publish(topic, JSON.stringify({
+                        type: 'SYNC_STATE',
+                        senderTeam: state.myTeam,
+                        payload
+                    }), { qos: 1, retain: true });
                 } catch (e) {}
                 return;
             }
@@ -546,6 +565,7 @@
             if (state.isAnimating) return;
 
             const prevGameOver = state.gameOver;
+            if (data.playerCount) state.playerCount = data.playerCount;
             state.currentTurn = data.currentTurn ?? 0;
             state.throwsLeft = data.throwsLeft ?? 1;
             state.pendingMoves = data.pendingMoves ? JSON.parse(data.pendingMoves) : [];
@@ -565,8 +585,13 @@
             renderAll();
 
             if (!prevGameOver && state.gameOver) {
-                const redGoals = state.pieces[0].filter(p => p.status === 'goal').length;
-                const winner = redGoals === 4 ? 0 : 1;
+                let winner = 0;
+                for (let t = 0; t < state.playerCount; t++) {
+                    if (state.pieces[t] && state.pieces[t].filter(p => p.status === 'goal').length === 4) {
+                        winner = t;
+                        break;
+                    }
+                }
                 showWinModal(winner);
             }
         }
@@ -619,219 +644,246 @@
         }
 
         /* --------------------------------------------------------------------------
-           서로 다른 기기 간 6자리 짧은 방 코드 실시간 연결 로직 (PeerJS)
+           서로 다른 기기 간 6자리 짧은 방 코드 실시간 연결 로직 (WSS MQTT 브로커)
            -------------------------------------------------------------------------- */
-        const PEER_PREFIX = 'cheongsa-yutnori-room-';
+        const MQTT_BROKER_URLS = [
+            'wss://broker.emqx.io:8084/mqtt',
+            'wss://broker.hivemq.com:8884/mqtt'
+        ];
+        const MQTT_TOPIC_PREFIX = 'cheongsa/yutnori/v2/room/';
 
-        function closePeerConnection() {
-            if (peerConn) {
-                try { peerConn.close(); } catch (e) {}
-                peerConn = null;
+        function closeRealtimeBroker() {
+            if (mqttHeartbeatTimer) {
+                clearInterval(mqttHeartbeatTimer);
+                mqttHeartbeatTimer = null;
             }
-            if (peerInstance) {
-                try { peerInstance.destroy(); } catch (e) {}
-                peerInstance = null;
+            if (mqttClient) {
+                try { mqttClient.end(true); } catch (e) {}
+                mqttClient = null;
             }
-            isPeerJsMode = false;
+            isMqttRoomMode = false;
         }
 
-        function bindPeerDataConnection(conn, myTeam, roomCode) {
-            peerConn = conn;
-            isPeerJsMode = true;
-
-            const onConnected = () => {
-                document.getElementById('modeModal').classList.add('hidden');
-                setOnlineModalMessage('');
-                updateOnlineBanner(roomCode, myTeam);
-
-                const statusEl = document.getElementById('onlineConnectionStatus');
-                if (statusEl) {
-                    statusEl.textContent = '🟢 홍팀 · 청팀 실시간 연결 완료';
-                    statusEl.className = 'text-emerald-300 font-bold';
-                }
-
-                if (myTeam === 0) {
-                    window.syncOnlineRoomState();
-                } else {
-                    try {
-                        conn.send({ type: 'REQUEST_STATE', roomCode });
-                    } catch (e) {}
-                }
-            };
-
-            if (conn.open) {
-                onConnected();
-            } else {
-                conn.on('open', onConnected);
-            }
-
-            conn.on('data', (msg) => {
-                if (!msg) return;
-                if (msg.type === 'REQUEST_STATE' && myTeam === 0) {
-                    window.syncOnlineRoomState();
-                } else if (msg.type === 'SYNC_STATE' && msg.payload) {
-                    applyIncomingRemoteState(msg.payload);
-                }
-            });
-
-            conn.on('close', () => {
-                const statusEl = document.getElementById('onlineConnectionStatus');
-                if (statusEl) {
-                    statusEl.textContent = '⚠️ 상대방과 연결이 끊어졌습니다';
-                    statusEl.className = 'text-rose-300 font-bold';
-                }
-            });
-        }
-
-        const PEER_OPTIONS = {
-            debug: 0,
-            config: {
-                iceServers: [
-                    { urls: 'stun:stun.l.google.com:19302' },
-                    { urls: 'stun:stun1.l.google.com:19302' },
-                    { urls: 'stun:stun2.l.google.com:19302' },
-                    { urls: 'stun:stun.cloudflare.com:3478' }
-                ],
-                iceCandidatePoolSize: 4
-            }
-        };
-
-        function startPeerJsHostRoom() {
+        function connectToMqttBroker(brokerIndex = 0) {
             return new Promise((resolve, reject) => {
-                if (typeof Peer === 'undefined') {
-                    reject(new Error('실시간 통신 라이브러리를 불러오지 못했습니다.'));
+                if (typeof mqtt === 'undefined') {
+                    reject(new Error('실시간 통신 모듈을 불러오지 못했습니다.'));
                     return;
                 }
-                closePeerConnection();
-                const shortCode = generateRoomCode();
-                const peerId = `${PEER_PREFIX}${shortCode}`;
-
-                const peer = new Peer(peerId, PEER_OPTIONS);
-                peerInstance = peer;
-
-                const timeout = setTimeout(() => {
-                    reject(new Error('방 생성 시간이 초과되었습니다. 네트워크를 확인해주세요.'));
-                }, 10000);
-
-                peer.on('open', () => {
-                    clearTimeout(timeout);
-                    isPeerJsMode = true;
-                    startNewGame('online', { roomCode: shortCode, myTeam: 0, skipModalClose: true });
-
-                    if (localBroadcast) {
-                        try {
-                            localStorage.setItem(`yut_room_${shortCode}`, JSON.stringify(serializeGameState()));
-                        } catch (e) {}
-                    }
-
-                    document.getElementById('modeModal').classList.add('hidden');
-                    setOnlineModalMessage('');
-                    updateOnlineBanner(shortCode, 0);
-
-                    const statusEl = document.getElementById('onlineConnectionStatus');
-                    if (statusEl) {
-                        statusEl.textContent = '⏳ 상대방 입장 대기 중...';
-                        statusEl.className = 'text-amber-200 font-medium';
-                    }
-                    resolve(shortCode);
-                });
-
-                peer.on('connection', (conn) => {
-                    bindPeerDataConnection(conn, 0, shortCode);
-                });
-
-                peer.on('disconnected', () => {
-                    if (peer && !peer.destroyed) {
-                        try { peer.reconnect(); } catch (e) {}
-                    }
-                });
-
-                peer.on('error', (err) => {
-                    clearTimeout(timeout);
-                    reject(err);
-                });
-            });
-        }
-
-        function startPeerJsGuestJoin(shortCode) {
-            return new Promise((resolve, reject) => {
-                if (typeof Peer === 'undefined') {
-                    reject(new Error('실시간 통신 라이브러리를 불러오지 못했습니다.'));
+                const url = MQTT_BROKER_URLS[brokerIndex];
+                if (!url) {
+                    reject(new Error('실시간 방 서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.'));
                     return;
                 }
-                closePeerConnection();
-                const hostPeerId = `${PEER_PREFIX}${shortCode}`;
 
-                const peer = new Peer(undefined, PEER_OPTIONS);
-                peerInstance = peer;
+                const client = mqtt.connect(url, {
+                    clientId: `yut_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                    clean: true,
+                    connectTimeout: 4500,
+                    reconnectPeriod: 2000
+                });
+
                 let settled = false;
-
-                const timeout = setTimeout(() => {
+                const failTimer = setTimeout(() => {
                     if (settled) return;
                     settled = true;
-                    closePeerConnection();
-                    reject(new Error('연결 응답이 지연되고 있습니다. 방장이 방 화면을 켜둔 상태인지 확인 후 다시 입장해주세요.'));
-                }, 12000);
+                    try { client.end(true); } catch (e) {}
+                    connectToMqttBroker(brokerIndex + 1).then(resolve).catch(reject);
+                }, 4600);
 
-                peer.on('open', () => {
-                    const conn = peer.connect(hostPeerId, {
-                        reliable: true,
-                        serialization: 'json'
-                    });
-                    conn.on('open', () => {
-                        if (settled) return;
-                        settled = true;
-                        clearTimeout(timeout);
-                        startNewGame('online', { roomCode: shortCode, myTeam: 1, skipModalClose: true });
-                        bindPeerDataConnection(conn, 1, shortCode);
-                        resolve();
-                    });
-                    conn.on('error', (err) => {
-                        if (settled) return;
-                        settled = true;
-                        clearTimeout(timeout);
-                        reject(new Error('방장 기기와의 P2P 연결에 실패했습니다.'));
-                    });
+                client.on('connect', () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(failTimer);
+                    resolve(client);
                 });
 
-                peer.on('error', (err) => {
+                client.on('error', () => {
                     if (settled) return;
                     settled = true;
-                    clearTimeout(timeout);
-                    if (err && err.type === 'peer-unavailable') {
-                        reject(new Error('해당 6자리 방 코드를 찾을 수 없습니다. 방장이 먼저 방을 만들었는지 확인해주세요.'));
-                    } else {
-                        reject(new Error(`방 연결 오류(${err?.type || 'network'}): 다시 시도해주세요.`));
-                    }
+                    clearTimeout(failTimer);
+                    try { client.end(true); } catch (e) {}
+                    connectToMqttBroker(brokerIndex + 1).then(resolve).catch(reject);
                 });
             });
         }
 
-        window.createOnlineRoom = async function () {
-            const btn = document.getElementById('createOnlineRoomBtn');
+        async function startBrokerHostRoom(playerCount = 2) {
+            closeRealtimeBroker();
+            const client = await connectToMqttBroker(0);
+            const shortCode = generateRoomCode();
+            const topic = `${MQTT_TOPIC_PREFIX}${shortCode}`;
+            const joinedTeams = new Set([0]);
+
+            mqttClient = client;
+            isMqttRoomMode = true;
+
+            startNewGame('online', { roomCode: shortCode, myTeam: 0, playerCount, skipModalClose: true });
+
+            if (localBroadcast) {
+                try {
+                    localStorage.setItem(`yut_room_${shortCode}`, JSON.stringify(serializeGameState()));
+                } catch (e) {}
+            }
+
+            client.subscribe(topic, { qos: 1 });
+
+            client.on('message', (recvTopic, rawBuf) => {
+                if (recvTopic !== topic) return;
+                try {
+                    const msg = JSON.parse(rawBuf.toString());
+                    if (!msg) return;
+
+                    if (msg.type === 'GUEST_JOIN') {
+                        if (msg.team !== undefined) joinedTeams.add(msg.team);
+                        const statusEl = document.getElementById('onlineConnectionStatus');
+                        if (statusEl) {
+                            if (joinedTeams.size >= state.playerCount) {
+                                statusEl.textContent = state.playerCount === 3
+                                    ? '🟢 홍팀 · 청팀 · 녹팀 연결 완료'
+                                    : '🟢 홍팀 · 청팀 실시간 연결 완료';
+                                statusEl.className = 'text-emerald-300 font-bold';
+                            } else {
+                                statusEl.textContent = `⏳ 입장 현황 (${joinedTeams.size}/${state.playerCount}명)`;
+                                statusEl.className = 'text-amber-200 font-medium';
+                            }
+                        }
+                        window.syncOnlineRoomState();
+                    } else if (msg.type === 'SYNC_STATE' && msg.senderTeam !== 0 && msg.payload) {
+                        applyIncomingRemoteState(msg.payload);
+                    }
+                } catch (e) {}
+            });
+
+            // 초기 방 상태를 브로커에 유지(retained)하여 상대가 언제든 즉시 입장 가능하도록 게시
+            await window.syncOnlineRoomState();
+
+            document.getElementById('modeModal').classList.add('hidden');
+            setOnlineModalMessage('');
+            updateOnlineBanner(shortCode, 0);
+
+            const statusEl = document.getElementById('onlineConnectionStatus');
+            if (statusEl) {
+                statusEl.textContent = `⏳ 상대방 입장 대기 중... (1/${playerCount}명)`;
+                statusEl.className = 'text-amber-200 font-medium';
+            }
+            return shortCode;
+        }
+
+        async function startBrokerGuestJoin(shortCode) {
+            closeRealtimeBroker();
+            const client = await connectToMqttBroker(0);
+            const topic = `${MQTT_TOPIC_PREFIX}${shortCode}`;
+
+            mqttClient = client;
+            isMqttRoomMode = true;
+
+            return new Promise((resolve, reject) => {
+                let joined = false;
+                let assignedTeam = 1;
+
+                const timeout = setTimeout(() => {
+                    if (joined) return;
+                    closeRealtimeBroker();
+                    reject(new Error('해당 6자리 방 코드를 찾을 수 없습니다. 방장이 먼저 방을 만들었는지 확인해주세요.'));
+                }, 7000);
+
+                client.on('message', (recvTopic, rawBuf) => {
+                    if (recvTopic !== topic) return;
+                    try {
+                        const msg = JSON.parse(rawBuf.toString());
+                        if (!msg) return;
+
+                        if (msg.type === 'GUEST_JOIN' && !joined && msg.team === 1) {
+                            assignedTeam = 2;
+                        }
+
+                        if (msg.type === 'SYNC_STATE' && msg.payload) {
+                            if (!joined) {
+                                const roomPlayerCount = msg.payload.playerCount || 2;
+                                if (assignedTeam >= roomPlayerCount) {
+                                    joined = true;
+                                    clearTimeout(timeout);
+                                    closeRealtimeBroker();
+                                    reject(new Error('이미 정원이 모두 찬 방입니다.'));
+                                    return;
+                                }
+                                joined = true;
+                                clearTimeout(timeout);
+                                startNewGame('online', {
+                                    roomCode: shortCode,
+                                    myTeam: assignedTeam,
+                                    playerCount: roomPlayerCount,
+                                    skipModalClose: true
+                                });
+                                applyIncomingRemoteState(msg.payload);
+
+                                document.getElementById('modeModal').classList.add('hidden');
+                                setOnlineModalMessage('');
+                                updateOnlineBanner(shortCode, assignedTeam);
+
+                                const statusEl = document.getElementById('onlineConnectionStatus');
+                                if (statusEl) {
+                                    statusEl.textContent = roomPlayerCount === 3
+                                        ? '🟢 3인 온라인 방 입장 완료'
+                                        : '🟢 홍팀 · 청팀 실시간 연결 완료';
+                                    statusEl.className = 'text-emerald-300 font-bold';
+                                }
+
+                                client.publish(topic, JSON.stringify({ type: 'GUEST_JOIN', roomCode: shortCode, team: assignedTeam }), { qos: 1 });
+                                resolve();
+                            } else if (msg.senderTeam !== assignedTeam) {
+                                applyIncomingRemoteState(msg.payload);
+                            }
+                        }
+                    } catch (e) {}
+                });
+
+                client.subscribe(topic, { qos: 1 }, (err) => {
+                    if (err) {
+                        clearTimeout(timeout);
+                        closeRealtimeBroker();
+                        reject(new Error('방 채널 구독에 실패했습니다. 다시 시도해주세요.'));
+                        return;
+                    }
+                    setTimeout(() => {
+                        if (!joined) {
+                            client.publish(topic, JSON.stringify({ type: 'GUEST_JOIN', roomCode: shortCode, team: assignedTeam }), { qos: 1 });
+                        }
+                    }, 350);
+                });
+            });
+        }
+
+        window.createOnlineRoom = async function (playerCount = 2) {
+            const btn2 = document.getElementById('createOnlineRoomBtn');
+            const btn3 = document.getElementById('createOnlineRoom3Btn');
             try {
-                if (btn) btn.disabled = true;
-                setOnlineModalMessage('6자리 온라인 방을 생성하는 중입니다...', false);
+                if (btn2) btn2.disabled = true;
+                if (btn3) btn3.disabled = true;
+                setOnlineModalMessage(`${playerCount}인 온라인 방을 생성하는 중입니다...`, false);
 
                 if (!hasCloudConfig()) {
-                    await startPeerJsHostRoom();
+                    await startBrokerHostRoom(playerCount);
                     return;
                 }
 
                 const user = await initOnlineBackend();
                 if (!user) {
-                    await startPeerJsHostRoom();
+                    await startBrokerHostRoom(playerCount);
                     return;
                 }
 
                 const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
                 const roomCode = generateRoomCode();
-                startNewGame('online', { roomCode, myTeam: 0, skipModalClose: true });
+                startNewGame('online', { roomCode, myTeam: 0, playerCount, skipModalClose: true });
 
                 const initialData = {
                     roomCode,
+                    playerCount,
                     hostUid: user.uid,
                     guestUid: null,
+                    guest2Uid: null,
                     ...serializeGameState()
                 };
 
@@ -842,14 +894,15 @@
                 setOnlineModalMessage('');
                 updateOnlineBanner(roomCode, 0);
             } catch (err) {
-                console.warn('클라우드 방 생성 실패, 6자리 실시간 P2P 모드로 전환:', err);
+                console.warn('클라우드 방 생성 실패, 6자리 실시간 브로커 모드로 전환:', err);
                 try {
-                    await startPeerJsHostRoom();
-                } catch (peerErr) {
-                    setOnlineModalMessage(peerErr.message || '방 생성에 실패했습니다. 잠시 후 다시 시도해주세요.');
+                    await startBrokerHostRoom(playerCount);
+                } catch (brokerErr) {
+                    setOnlineModalMessage(brokerErr.message || '방 생성에 실패했습니다. 잠시 후 다시 시도해주세요.');
                 }
             } finally {
-                if (btn) btn.disabled = false;
+                if (btn2) btn2.disabled = false;
+                if (btn3) btn3.disabled = false;
             }
         };
 
@@ -870,8 +923,10 @@
                 // 같은 브라우저 다른 탭에서 만든 방이 있는 경우 즉시 연결
                 const localSaved = localStorage.getItem(`yut_room_${shortCode}`);
                 if (localSaved) {
-                    startNewGame('online', { roomCode: shortCode, myTeam: 1, skipModalClose: true });
-                    applyIncomingRemoteState(JSON.parse(localSaved));
+                    const parsedSaved = JSON.parse(localSaved);
+                    const roomPlayerCount = parsedSaved.playerCount || 2;
+                    startNewGame('online', { roomCode: shortCode, myTeam: 1, playerCount: roomPlayerCount, skipModalClose: true });
+                    applyIncomingRemoteState(parsedSaved);
                     if (localBroadcast) {
                         localBroadcast.postMessage({ type: 'GUEST_JOINED', roomCode: shortCode });
                     }
@@ -880,20 +935,20 @@
                     updateOnlineBanner(shortCode, 1);
                     const statusEl = document.getElementById('onlineConnectionStatus');
                     if (statusEl) {
-                        statusEl.textContent = '🟢 홍팀 · 청팀 연결 완료';
+                        statusEl.textContent = '🟢 방 연결 완료';
                         statusEl.className = 'text-emerald-300 font-bold';
                     }
                     return;
                 }
 
                 if (!hasCloudConfig()) {
-                    await startPeerJsGuestJoin(shortCode);
+                    await startBrokerGuestJoin(shortCode);
                     return;
                 }
 
                 const user = await initOnlineBackend();
                 if (!user) {
-                    await startPeerJsGuestJoin(shortCode);
+                    await startBrokerGuestJoin(shortCode);
                     return;
                 }
 
@@ -907,18 +962,22 @@
                 }
 
                 const data = snap.data();
+                const roomPlayerCount = data.playerCount || 2;
                 let assignedTeam = 1;
                 if (data.hostUid === user.uid) {
                     assignedTeam = 0;
                 } else if (!data.guestUid || data.guestUid === user.uid) {
                     assignedTeam = 1;
                     await updateDoc(roomRef, { guestUid: user.uid });
+                } else if (roomPlayerCount === 3 && (!data.guest2Uid || data.guest2Uid === user.uid)) {
+                    assignedTeam = 2;
+                    await updateDoc(roomRef, { guest2Uid: user.uid });
                 } else {
-                    setOnlineModalMessage('이미 두 명이 모두 입장한 방입니다.');
+                    setOnlineModalMessage('이미 정원이 모두 입장한 방입니다.');
                     return;
                 }
 
-                startNewGame('online', { roomCode: shortCode, myTeam: assignedTeam, skipModalClose: true });
+                startNewGame('online', { roomCode: shortCode, myTeam: assignedTeam, playerCount: roomPlayerCount, skipModalClose: true });
                 await subscribeToCloudRoom(shortCode);
 
                 document.getElementById('modeModal').classList.add('hidden');
@@ -936,7 +995,7 @@
                 roomUnsubscribe();
                 roomUnsubscribe = null;
             }
-            closePeerConnection();
+            closeRealtimeBroker();
             state.roomCode = null;
             state.myTeam = null;
             const bar = document.getElementById('onlineStatusBar');
@@ -951,8 +1010,10 @@
 
             bar.classList.remove('hidden');
             codeEl.textContent = roomCode;
-            roleEl.textContent = myTeam === 0 ? '내 진영: 홍팀 (선공)' : '내 진영: 청팀 (후공)';
-            roleEl.className = `px-2 py-0.5 rounded text-white font-bold ${myTeam === 0 ? 'bg-[#c83e37]' : 'bg-[#235789]'}`;
+            const roleLabels = ['내 진영: 홍팀 (1번)', '내 진영: 청팀 (2번)', '내 진영: 녹팀 (3번)'];
+            const roleBg = ['bg-[#c83e37]', 'bg-[#235789]', 'bg-[#2f6f44]'];
+            roleEl.textContent = roleLabels[myTeam] || '내 진영: 홍팀';
+            roleEl.className = `px-2 py-0.5 rounded text-white font-bold ${roleBg[myTeam] || 'bg-[#c83e37]'}`;
         }
 
         window.copyRoomCode = function () {
@@ -1114,15 +1175,26 @@
         }
 
         /* ==========================================================================
-           3. 게임 상태 관리
+           3. 게임 상태 관리 & 진영(홍팀 · 청팀 · 녹팀) 메타데이터
            ========================================================================== */
+        const TEAM_META = [
+            { id: 0, name: '홍팀', short: '홍', hex: '#c83e37', bgClass: 'bg-[#c83e37]', hoverClass: 'hover:bg-[#b0322b]', borderClass: 'border-[#8c231e]', textClass: 'text-[#b8332a]', activeCardClass: 'bg-[#fff0ef] border-[#c83e37] ring-4 ring-[#c83e37]/25 shadow-lg scale-[1.03]' },
+            { id: 1, name: '청팀', short: '청', hex: '#235789', bgClass: 'bg-[#235789]', hoverClass: 'hover:bg-[#1b456e]', borderClass: 'border-[#143454]', textClass: 'text-[#235789]', activeCardClass: 'bg-[#ebf4fd] border-[#235789] ring-4 ring-[#235789]/25 shadow-lg scale-[1.03]' },
+            { id: 2, name: '녹팀', short: '녹', hex: '#2f6f44', bgClass: 'bg-[#2f6f44]', hoverClass: 'hover:bg-[#245735]', borderClass: 'border-[#193d25]', textClass: 'text-[#2f6f44]', activeCardClass: 'bg-[#ecfdf3] border-[#2f6f44] ring-4 ring-[#2f6f44]/25 shadow-lg scale-[1.03]' }
+        ];
+
+        function getTeamMeta(team) {
+            return TEAM_META[team] || TEAM_META[0];
+        }
+
         const state = {
-            mode: 'ai',           // 'ai' | 'pvp' | 'online'
+            mode: 'ai',           // 'ai' | 'pvp' | 'pvp3' | 'online'
+            playerCount: 2,       // 2인 또는 3인
             roomCode: null,
-            myTeam: null,         // 온라인 모드일 때 내 진영 (0: 홍팀, 1: 청팀)
+            myTeam: null,         // 온라인 모드일 때 내 진영 (0: 홍팀, 1: 청팀, 2: 녹팀)
             lastAction: null,
             lastProcessedActionId: null,
-            currentTurn: 0,       // 0: 홍팀, 1: 청팀
+            currentTurn: 0,       // 0: 홍팀, 1: 청팀, 2: 녹팀
             throwsLeft: 1,
             pendingMoves: [],     // [{ id, code, name, steps, bonus }]
             selectedMoveId: null,
@@ -1130,7 +1202,7 @@
             isAnimating: false,
             gameOver: false,
             lastSticks: [true, false, false, false],
-            pieces: [[], []],
+            pieces: [[], [], []],
             turnStartPiecesSnapshot: null
         };
 
@@ -1383,14 +1455,14 @@
         }
 
         function switchTurn() {
-            state.currentTurn = 1 - state.currentTurn;
+            state.currentTurn = (state.currentTurn + 1) % state.playerCount;
             state.throwsLeft = 1;
             state.pendingMoves = [];
             state.selectedMoveId = null;
             state.selectedPieceKey = null;
             state.turnStartPiecesSnapshot = clonePiecesSnapshot(state.pieces);
 
-            const nextTeamName = state.currentTurn === 0 ? '홍팀' : '청팀';
+            const nextTeamName = getTeamMeta(state.currentTurn).name;
             addLog(`--- ${nextTeamName} 차례입니다 ---`);
             renderAll();
 
@@ -1416,7 +1488,7 @@
 
             setTimeout(() => {
                 state.isAnimating = false;
-                const teamName = state.currentTurn === 0 ? '홍팀' : '청팀';
+                const teamName = getTeamMeta(state.currentTurn).name;
 
                 if (outcome.code === 'KKWANG' || outcome.code === 'NAK') {
                     playFailSound();
@@ -1630,7 +1702,7 @@
             }
 
             const svg = document.getElementById('yutBoardSvg');
-            const isRed = team === 0;
+            const tMeta = getTeamMeta(team);
             const count = group.pieces.length;
 
             if (group.type === 'board' && path[0] !== undefined) {
@@ -1644,7 +1716,7 @@
             const mover = createEl('g', {});
             mover.appendChild(createEl('circle', {
                 cx: 0, cy: 0, r: 18,
-                fill: isRed ? '#c83e37' : '#235789',
+                fill: tMeta.hex,
                 stroke: '#ffd166',
                 'stroke-width': '3'
             }));
@@ -1655,7 +1727,7 @@
                 'font-size': count > 1 ? '12' : '13',
                 'font-weight': 'bold'
             });
-            label.textContent = count > 1 ? `${isRed ? '홍' : '청'}×${count}` : (isRed ? '홍' : '청');
+            label.textContent = count > 1 ? `${tMeta.short}×${count}` : tMeta.short;
             mover.appendChild(label);
             svg.appendChild(mover);
 
@@ -1702,7 +1774,7 @@
                 return;
             }
 
-            const isOppRed = oppTeam === 0;
+            const oppMeta = getTeamMeta(oppTeam);
             const prevNode = (prevPos !== null && prevPos !== undefined && BOARD_NODES[prevPos]) ? BOARD_NODES[prevPos] : null;
             let dx = prevNode ? (node.x - prevNode.x) : (node.x - CX);
             let dy = prevNode ? (node.y - prevNode.y) : (node.y - CY);
@@ -1712,7 +1784,7 @@
 
             const perpX = -dy;
             const perpY = dx;
-            const dirSign = attackerTeam === 0 ? 1 : -1;
+            const dirSign = attackerTeam === 0 ? 1 : (attackerTeam === 1 ? -1 : 1);
 
             const flyX = (dx * 0.45 + perpX * dirSign * 0.85) * 135;
             const flyY = (dy * 0.45 + perpY * dirSign * 0.85) * 135;
@@ -1720,7 +1792,7 @@
             const koGroup = createEl('g', {});
             koGroup.appendChild(createEl('circle', {
                 cx: 0, cy: 0, r: 17,
-                fill: isOppRed ? '#c83e37' : '#235789',
+                fill: oppMeta.hex,
                 stroke: '#ffffff',
                 'stroke-width': '2.5'
             }));
@@ -1731,7 +1803,7 @@
                 'font-size': count > 1 ? '12' : '13',
                 'font-weight': 'bold'
             });
-            label.textContent = count > 1 ? `${isOppRed ? '홍' : '청'}×${count}` : (isOppRed ? '홍' : '청');
+            label.textContent = count > 1 ? `${oppMeta.short}×${count}` : oppMeta.short;
             koGroup.appendChild(label);
             svg.appendChild(koGroup);
 
@@ -1776,7 +1848,7 @@
                 });
             }
 
-            const isRed = team === 0;
+            const tMeta = getTeamMeta(team);
             const fxGroup = createEl('g', {});
 
             const beam = createEl('rect', {
@@ -1803,7 +1875,7 @@
             });
             pieceG.appendChild(createEl('circle', {
                 cx: 0, cy: 0, r: 18,
-                fill: isRed ? '#c83e37' : '#235789',
+                fill: tMeta.hex,
                 stroke: '#fde68a',
                 'stroke-width': '3.2'
             }));
@@ -1814,7 +1886,7 @@
                 'font-size': count > 1 ? '12' : '13',
                 'font-weight': 'bold'
             });
-            label.textContent = count > 1 ? `${isRed ? '홍' : '청'}×${count}` : (isRed ? '홍' : '청');
+            label.textContent = count > 1 ? `${tMeta.short}×${count}` : tMeta.short;
             pieceG.appendChild(label);
             fxGroup.appendChild(pieceG);
 
@@ -1887,7 +1959,7 @@
                 });
             }
 
-            const isRed = team === 0;
+            const tMeta = getTeamMeta(team);
             const fxGroup = createEl('g', {});
 
             const vortex = createEl('circle', {
@@ -1905,7 +1977,7 @@
             });
             pieceG.appendChild(createEl('circle', {
                 cx: 0, cy: 0, r: 18,
-                fill: isRed ? '#c83e37' : '#235789',
+                fill: tMeta.hex,
                 stroke: '#c084fc',
                 'stroke-width': '2.8'
             }));
@@ -1916,7 +1988,7 @@
                 'font-size': count > 1 ? '12' : '13',
                 'font-weight': 'bold'
             });
-            label.textContent = count > 1 ? `${isRed ? '홍' : '청'}×${count}` : (isRed ? '홍' : '청');
+            label.textContent = count > 1 ? `${tMeta.short}×${count}` : tMeta.short;
             pieceG.appendChild(label);
             fxGroup.appendChild(pieceG);
 
@@ -1971,11 +2043,11 @@
             const ctrlX = fromPos === 8 ? fromNode.x + 112 : fromNode.x + 108;
             const ctrlY = fromPos === 8 ? fromNode.y - 44 : fromNode.y + 34;
 
-            const isRed = team === 0;
+            const tMeta = getTeamMeta(team);
             const flyingGroup = createEl('g', {});
             flyingGroup.appendChild(createEl('circle', {
                 cx: 0, cy: 0, r: 18,
-                fill: isRed ? '#c83e37' : '#235789',
+                fill: tMeta.hex,
                 stroke: '#fb7185',
                 'stroke-width': '3.2'
             }));
@@ -1986,7 +2058,7 @@
                 'font-size': count > 1 ? '12' : '13',
                 'font-weight': 'bold'
             });
-            label.textContent = count > 1 ? `${isRed ? '홍' : '청'}×${count}` : (isRed ? '홍' : '청');
+            label.textContent = count > 1 ? `${tMeta.short}×${count}` : tMeta.short;
             flyingGroup.appendChild(label);
             svg.appendChild(flyingGroup);
 
@@ -2032,8 +2104,7 @@
             state.pendingMoves.splice(moveIdx, 1);
 
             const team = state.currentTurn;
-            const teamName = team === 0 ? '홍팀' : '청팀';
-            const oppTeam = 1 - team;
+            const teamName = getTeamMeta(team).name;
             const count = group.pieces.length;
             const countLabel = count > 1 ? `업힌 말 ${count}개` : '말';
 
@@ -2098,14 +2169,25 @@
                     }
 
                     const finalizeLanding = () => {
-                        const oppPiecesAtTarget = state.pieces[oppTeam].filter(
-                            p => p.status === 'board' && p.pos === targetPos
-                        );
+                        const oppPiecesAtTarget = [];
+                        for (let t = 0; t < state.playerCount; t++) {
+                            if (t === team) continue;
+                            state.pieces[t].forEach(p => {
+                                if (p.status === 'board' && p.pos === targetPos) {
+                                    oppPiecesAtTarget.push(p);
+                                }
+                            });
+                        }
                         let knockoutInfo = null;
                         if (oppPiecesAtTarget.length > 0) {
                             capturedCount = oppPiecesAtTarget.length;
                             const prevFrom = fellByChurak ? initialPos : (group.dest.prevPos ?? guessPrevOf(targetPos));
-                            knockoutInfo = { pos: targetPos, prevPos: prevFrom, oppTeam, count: capturedCount };
+                            knockoutInfo = {
+                                pos: targetPos,
+                                prevPos: prevFrom,
+                                oppTeam: oppPiecesAtTarget[0].team,
+                                count: capturedCount
+                            };
                             oppPiecesAtTarget.forEach(op => {
                                 op.status = 'waiting';
                                 op.pos = null;
@@ -2224,7 +2306,7 @@
 
         function finishSpecialOutcome() {
             const team = state.currentTurn;
-            const teamName = team === 0 ? '홍팀' : '청팀';
+            const teamName = getTeamMeta(team).name;
             const goalCount = state.pieces[team].filter(p => p.status === 'goal').length;
 
             if (goalCount === 4) {
@@ -2672,18 +2754,18 @@
             });
 
             const piecesByPos = {};
-            [0, 1].forEach(t => {
+            for (let t = 0; t < state.playerCount; t++) {
                 state.pieces[t].filter(p => p.status === 'board').forEach(p => {
                     if (!piecesByPos[p.pos]) piecesByPos[p.pos] = [];
                     piecesByPos[p.pos].push(p);
                 });
-            });
+            }
 
             Object.entries(piecesByPos).forEach(([posStr, stack]) => {
                 const pos = Number(posStr);
                 const node = BOARD_NODES[pos];
                 const team = stack[0].team;
-                const isRed = team === 0;
+                const tMeta = getTeamMeta(team);
                 const count = stack.length;
 
                 const isMovablePiece = (team === state.currentTurn && isHumanTurn)
@@ -2729,7 +2811,7 @@
 
                 pg.appendChild(createEl('circle', {
                     cx: node.x, cy: node.y, r: 17,
-                    fill: isRed ? '#c83e37' : '#235789',
+                    fill: tMeta.hex,
                     stroke: '#ffffff',
                     'stroke-width': '2.5'
                 }));
@@ -2741,7 +2823,7 @@
                     'font-size': count > 1 ? '12' : '13',
                     'font-weight': 'bold'
                 });
-                txt.textContent = count > 1 ? `${isRed ? '홍' : '청'}×${count}` : (isRed ? '홍' : '청');
+                txt.textContent = count > 1 ? `${tMeta.short}×${count}` : tMeta.short;
                 pg.appendChild(txt);
 
                 svg.appendChild(pg);
@@ -2867,8 +2949,8 @@
         }
 
         function renderControls() {
-            const isRed = state.currentTurn === 0;
-            const teamName = isRed ? '홍팀' : '청팀';
+            const tMeta = getTeamMeta(state.currentTurn);
+            const teamName = tMeta.name;
             const isHumanTurn = canLocalUserAct();
 
             const throwBtn = document.getElementById('throwBtn');
@@ -2890,9 +2972,7 @@
             } else if (state.throwsLeft > 0 && !state.isAnimating) {
                 throwBtn.disabled = false;
                 throwBtn.innerHTML = `<span class="pointer-events-none select-none">${teamName} 윷 던지기!</span>`;
-                throwBtn.className = `${baseBtnLayout} text-white shadow-lg border-b-4 transition cursor-pointer touch-none ${
-                    isRed ? 'bg-[#c83e37] hover:bg-[#b0322b] border-[#8c231e]' : 'bg-[#235789] hover:bg-[#1b456e] border-[#143454]'
-                }`;
+                throwBtn.className = `${baseBtnLayout} text-white shadow-lg border-b-4 transition cursor-pointer touch-none ${tMeta.bgClass} ${tMeta.hoverClass} ${tMeta.borderClass}`;
             } else {
                 throwBtn.disabled = true;
                 const waitLabel = state.isAnimating ? '윷가락 날아가는 중...' : '말을 선택해<br>이동하세요';
@@ -2926,37 +3006,49 @@
 
         function renderBoardCorners() {
             const isHumanTurn = canLocalUserAct();
+            const greenContainer = document.getElementById('boardCornerTeam2');
+            if (greenContainer) {
+                if (state.playerCount >= 3) {
+                    greenContainer.classList.remove('hidden');
+                } else {
+                    greenContainer.classList.add('hidden');
+                    greenContainer.innerHTML = '';
+                }
+            }
 
-            [0, 1].forEach(t => {
+            for (let t = 0; t < state.playerCount; t++) {
                 const container = document.getElementById(`boardCornerTeam${t}`);
-                if (!container) return;
+                if (!container) continue;
                 container.innerHTML = '';
 
-                const isRed = t === 0;
+                const tMeta = getTeamMeta(t);
+                const isHorizontalBar = (t === 2);
                 const isCurrent = state.currentTurn === t;
                 const waitingPieces = state.pieces[t].filter(p => p.status === 'waiting');
                 const boardPieces = state.pieces[t].filter(p => p.status === 'board');
                 const goalPieces = state.pieces[t].filter(p => p.status === 'goal');
 
                 const seatBox = document.createElement('div');
-                seatBox.className = `flex flex-row sm:flex-col items-center justify-between sm:justify-center gap-2 px-3 py-2 sm:py-3 rounded-xl border-2 transition ${
+                const layoutClasses = isHorizontalBar
+                    ? 'flex flex-row items-center justify-between gap-2 px-3 py-2'
+                    : 'flex flex-row sm:flex-col items-center justify-between sm:justify-center gap-2 px-3 py-2 sm:py-3';
+
+                seatBox.className = `${layoutClasses} rounded-xl border-2 transition ${
                     isCurrent && !state.gameOver
-                        ? (isRed
-                            ? 'bg-[#fff0ef] border-[#c83e37] ring-4 ring-[#c83e37]/25 shadow-lg scale-[1.03]'
-                            : 'bg-[#ebf4fd] border-[#235789] ring-4 ring-[#235789]/25 shadow-lg scale-[1.03]')
+                        ? tMeta.activeCardClass
                         : 'bg-[#fbf5ea]/85 border-[#cbb694] opacity-85'
                 }`;
                 seatBox.innerHTML = `
                     <div class="text-center leading-tight">
-                        <div class="text-xs font-extrabold flex items-center justify-center gap-1 ${isRed ? 'text-[#b8332a]' : 'text-[#235789]'}">
-                            ${(isCurrent && !state.gameOver) ? `<span class="w-2 h-2 rounded-full ${isRed ? 'bg-[#c83e37]' : 'bg-[#235789]'}"></span>` : ''}
-                            <span>${isRed ? '홍팀' : '청팀'}</span>
+                        <div class="text-xs font-extrabold flex items-center justify-center gap-1 ${tMeta.textClass}">
+                            ${(isCurrent && !state.gameOver) ? `<span class="w-2 h-2 rounded-full ${tMeta.bgClass}"></span>` : ''}
+                            <span>${tMeta.name}</span>
                         </div>
-                        <div class="text-[10px] font-semibold ${isCurrent && !state.gameOver ? (isRed ? 'text-[#b8332a]' : 'text-[#235789]') : 'text-[#6b533e]'}">
+                        <div class="text-[10px] font-semibold ${isCurrent && !state.gameOver ? tMeta.textClass : 'text-[#6b533e]'}">
                             ${(isCurrent && !state.gameOver) ? '내 차례 대기석' : '대기석'}
                         </div>
                     </div>
-                    <div id="cornerPieces${t}" class="flex flex-row sm:flex-col items-center justify-center gap-2 min-h-[34px] sm:min-h-[156px]"></div>
+                    <div id="cornerPieces${t}" class="${isHorizontalBar ? 'flex flex-row items-center justify-center gap-2 min-h-[34px]' : 'flex flex-row sm:flex-col items-center justify-center gap-2 min-h-[34px] sm:min-h-[156px]'}"></div>
                 `;
                 container.appendChild(seatBox);
 
@@ -2966,14 +3058,13 @@
 
                 waitingPieces.forEach((p, idx) => {
                     const btn = document.createElement('button');
-                    const bg = isRed ? 'bg-[#c83e37]' : 'bg-[#235789]';
                     const highlightCls = canStartNew && idx === 0
                         ? (isWaitingSelected
                             ? 'ring-4 ring-[#b8332a] shadow-md cursor-pointer'
                             : 'ring-4 ring-amber-400 cursor-pointer')
                         : 'cursor-default';
-                    btn.className = `w-8 h-8 rounded-full ${bg} text-white font-bold text-xs flex items-center justify-center shadow border-2 border-white/90 shrink-0 ${highlightCls}`;
-                    btn.textContent = isRed ? '홍' : '청';
+                    btn.className = `w-8 h-8 rounded-full ${tMeta.bgClass} text-white font-bold text-xs flex items-center justify-center shadow border-2 border-white/90 shrink-0 ${highlightCls}`;
+                    btn.textContent = tMeta.short;
 
                     if (canStartNew && idx === 0) {
                         btn.title = isWaitingSelected
@@ -2995,10 +3086,9 @@
 
                 boardPieces.forEach(() => {
                     const onBoardBadge = document.createElement('div');
-                    const baseBg = isRed ? 'bg-[#c83e37]' : 'bg-[#235789]';
-                    onBoardBadge.className = `w-8 h-8 rounded-full ${baseBg} grayscale opacity-55 text-white font-bold text-xs flex items-center justify-center shadow-inner border-2 border-dashed border-stone-300 shrink-0 cursor-default`;
+                    onBoardBadge.className = `w-8 h-8 rounded-full ${tMeta.bgClass} grayscale opacity-55 text-white font-bold text-xs flex items-center justify-center shadow-inner border-2 border-dashed border-stone-300 shrink-0 cursor-default`;
                     onBoardBadge.title = '판에 출전 중인 말';
-                    onBoardBadge.textContent = isRed ? '홍' : '청';
+                    onBoardBadge.textContent = tMeta.short;
                     piecesGrid.appendChild(onBoardBadge);
                 });
 
@@ -3009,7 +3099,7 @@
                     finishedBadge.textContent = '완주';
                     piecesGrid.appendChild(finishedBadge);
                 });
-            });
+            }
         }
 
         /* ==========================================================================
@@ -3027,7 +3117,9 @@
             if (mode !== 'online' && window.leaveOnlineRoom) {
                 window.leaveOnlineRoom();
             }
+            const resolvedPlayerCount = options.playerCount || (mode === 'pvp3' ? 3 : 2);
             state.mode = mode;
+            state.playerCount = resolvedPlayerCount;
             state.roomCode = options.roomCode || null;
             state.myTeam = options.myTeam !== undefined ? options.myTeam : null;
             state.lastAction = null;
@@ -3042,10 +3134,9 @@
             state.lastSticks = [true, false, false, false];
             updateGaugeVisual(0);
 
-            state.pieces = [
-                [0, 1, 2, 3].map(id => ({ id, team: 0, status: 'waiting', pos: null, prevPos: null })),
-                [0, 1, 2, 3].map(id => ({ id, team: 1, status: 'waiting', pos: null, prevPos: null }))
-            ];
+            state.pieces = [0, 1, 2].map(teamId =>
+                [0, 1, 2, 3].map(id => ({ id, team: teamId, status: 'waiting', pos: null, prevPos: null }))
+            );
             state.turnStartPiecesSnapshot = clonePiecesSnapshot(state.pieces);
 
             if (!options.skipModalClose) {
@@ -3055,15 +3146,22 @@
             const logEl = document.getElementById('gameLog');
             if (logEl) logEl.innerHTML = '';
 
-            const modeLabel = mode === 'ai' ? '1인용 AI 대전' : (mode === 'online' ? `온라인 대전 (방 코드: ${state.roomCode})` : '2인용 함께하기');
+            const modeLabel = mode === 'ai'
+                ? '1인용 AI 대전'
+                : (mode === 'pvp3'
+                    ? '3인용 함께하기 (홍팀·청팀·녹팀)'
+                    : (mode === 'online'
+                        ? `${resolvedPlayerCount}인 온라인 대전 (방 코드: ${state.roomCode})`
+                        : '2인용 함께하기'));
             addLog(`${modeLabel} 대국이 시작되었습니다.`);
             renderAll();
         }
 
         function showWinModal(winnerTeam) {
-            const name = winnerTeam === 0 ? '홍팀' : (state.mode === 'ai' ? '청팀 (AI)' : '청팀');
+            const tMeta = getTeamMeta(winnerTeam);
+            const name = winnerTeam === 1 && state.mode === 'ai' ? '청팀 (AI)' : tMeta.name;
             document.getElementById('winTitle').textContent = `🎉 ${name} 승리!`;
-            document.getElementById('winTitle').className = `text-2xl font-black font-traditional mb-1 ${winnerTeam === 0 ? 'text-[#b8332a]' : 'text-[#235789]'}`;
+            document.getElementById('winTitle').className = `text-2xl font-black font-traditional mb-1 ${tMeta.textClass}`;
             document.getElementById('winModal').classList.remove('hidden');
             playCaptureSound();
         }
@@ -3082,10 +3180,10 @@
         }
 
         window.onload = function () {
-            state.pieces = [
-                [0, 1, 2, 3].map(id => ({ id, team: 0, status: 'waiting', pos: null, prevPos: null })),
-                [0, 1, 2, 3].map(id => ({ id, team: 1, status: 'waiting', pos: null, prevPos: null }))
-            ];
+            state.playerCount = 2;
+            state.pieces = [0, 1, 2].map(teamId =>
+                [0, 1, 2, 3].map(id => ({ id, team: teamId, status: 'waiting', pos: null, prevPos: null }))
+            );
             state.turnStartPiecesSnapshot = clonePiecesSnapshot(state.pieces);
             renderAll();
         };
