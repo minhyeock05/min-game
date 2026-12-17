@@ -148,6 +148,17 @@
         .selectable-piece {
             cursor: pointer;
         }
+        /* 게임 시작 설정 모달 */
+        .setup-tab { flex: 1; padding: 9px 4px; border-radius: 10px; font-weight: 800; font-size: 13px; color: #6b533e; background: #eadcc0; border: 2px solid transparent; cursor: pointer; transition: .15s; }
+        .setup-tab.active { background: #4a321f; color: #fff; border-color: #8c6239; }
+        .setup-label { font-size: 12px; font-weight: 800; color: #2b211b; margin-bottom: 6px; text-align: left; }
+        .opt-btn { flex: 1; padding: 9px 6px; border-radius: 12px; border: 2px solid #cbb694; background: #fbf5ea; color: #3d2e24; font-weight: 800; font-size: 13px; line-height: 1.25; cursor: pointer; text-align: center; transition: .15s; }
+        .opt-btn small { display: block; font-weight: 500; font-size: 10px; color: #8c735b; margin-top: 2px; }
+        .opt-btn:hover { border-color: #8c6239; }
+        .opt-btn.selected { background: #fff0ef; border-color: #c83e37; box-shadow: 0 0 0 3px rgba(200, 62, 55, .18); color: #7c2d12; }
+        .opt-btn.selected small { color: #a3473f; }
+        .setup-start { width: 100%; padding: 12px; border-radius: 12px; color: #fff; font-weight: 800; font-size: 15px; cursor: pointer; border-bottom: 4px solid rgba(0,0,0,.25); transition: .15s; }
+        .setup-start:disabled { opacity: .6; cursor: not-allowed; }
         /* 추락 칸 도착 시 떨림 애니메이션 */
         @keyframes churakShake {
             0%, 100% { transform: translate(0, 0); }
@@ -210,6 +221,7 @@
             <div class="flex items-center gap-2">
                 <span class="text-xl sm:text-2xl">🎲</span>
                 <h1 class="text-lg sm:text-xl font-bold font-traditional tracking-wide">청사 윷놀이</h1>
+                <span id="rulesetBadge" class="ml-1 px-2 py-0.5 rounded-full bg-[#5b3e26] border border-[#8c6239] text-[10px] sm:text-xs font-bold whitespace-nowrap"></span>
             </div>
             <div class="flex items-center gap-1.5 sm:gap-2">
                 <button id="soundToggleBtn" onclick="toggleSound()" class="text-xs sm:text-sm font-medium border border-[#8c6239] transition px-2.5 py-1.5 rounded-lg bg-[#5b3e26] hover:bg-[#704d30]">
@@ -275,12 +287,16 @@
                 <div id="boardCornerTeam1" class="w-full sm:w-auto shrink-0"></div>
             </div>
 
+            <!-- 4인 모드일 때 판 아래쪽에 표시되는 황팀 대기석 -->
+            <div id="boardCornerTeam3" class="hidden w-full max-w-[420px]"></div>
+
             <!-- 윷놀이판 바로 아래: 좌측(상단 게이지 바 + 하단 보유한 윷 패), 우측(윷 던지기 버튼) -->
             <div class="w-full max-w-[420px] grid grid-cols-[1.35fr_1fr] grid-rows-2 gap-2 items-stretch">
                 <!-- 좌측 상단: 파워 게이지 바 -->
                 <div class="relative px-3 py-2 rounded-xl bg-[#fbf5ea]/95 border border-[#cbb694] shadow-xs flex items-center">
                     <!-- 게이지 위에 작게 표기되는 Good / Bad 판정 라벨 -->
                     <span id="gaugeFeedbackLabel" class="hidden absolute -top-2.5 right-3 px-1.5 py-0.2 rounded text-[10px] font-black tracking-tight shadow-xs pointer-events-none select-none"></span>
+                    <span id="gaugeOriginalNote" class="hidden text-[11px] font-bold text-[#6b533e] leading-tight">오리지널 규칙 · 버튼을 눌러 바로 던져요</span>
                     <div id="yutGaugeTrack" class="relative w-full h-3.5 rounded-full bg-stone-200 border border-stone-300 overflow-hidden">
                         <!-- 실시간 게이지 채움 바 (연한 노란색) -->
                         <div id="yutGaugeFill" class="h-full bg-amber-200 transition-none" style="width: 0%;"></div>
@@ -313,6 +329,11 @@
         </section>
     </main>
 
+    <!-- 제한 시간: 마지막 윷을 던진 뒤 45초, 10초 남았을 때만 표시 -->
+    <div id="turnTimerBadge" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 px-5 py-2 rounded-full bg-[#b8332a] text-white text-base font-black shadow-2xl border-2 border-[#ffd166] pointer-events-none select-none">
+        ⏱ <span id="turnTimerText"></span>
+    </div>
+
     <!-- 온라인 채팅 (온라인 대전 중에만 표시) -->
     <button id="chatFab" onclick="toggleChat()" class="hidden fixed right-3 bottom-3 z-30 w-12 h-12 rounded-full bg-[#4a321f] hover:bg-[#5b3e26] text-white text-xl shadow-xl border-2 border-[#8c6239] items-center justify-center cursor-pointer" aria-label="채팅 열기">
         💬
@@ -341,56 +362,95 @@
         </form>
     </div>
 
-    <!-- 게임 모드 선택 모달 -->
+    <!-- 게임 시작 설정 모달 -->
     <div id="modeModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-        <div class="bg-[#fbf5ea] max-w-md w-full rounded-2xl p-6 shadow-2xl border-2 border-[#8c6239] text-center max-h-[92vh] overflow-y-auto">
-            <div class="text-4xl mb-2">🎲</div>
-            <h2 class="text-2xl font-bold font-traditional text-[#2b211b] mb-1">전통 둥근 윷놀이</h2>
-            <p class="text-xs sm:text-sm text-[#6b533e] mb-4">원하시는 대국 방식을 선택해주세요</p>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
-                <button onclick="startNewGame('ai')" class="p-3.5 rounded-xl bg-[#c83e37] hover:bg-[#b0322b] text-white font-bold shadow-md border-b-4 border-[#8c231e] transition flex flex-col items-center gap-1 cursor-pointer">
-                    <span class="text-2xl">🤖</span>
-                    <span class="text-sm sm:text-base">1인용 AI</span>
-                    <span class="text-[10px] font-normal text-red-100">홍팀 vs 청팀(AI)</span>
-                </button>
-                <button onclick="startNewGame('pvp')" class="p-3.5 rounded-xl bg-[#235789] hover:bg-[#1b456e] text-white font-bold shadow-md border-b-4 border-[#143454] transition flex flex-col items-center gap-1 cursor-pointer">
-                    <span class="text-2xl">👥</span>
-                    <span class="text-sm sm:text-base">2인용 대전</span>
-                    <span class="text-[10px] font-normal text-blue-100">홍팀 vs 청팀</span>
-                </button>
-                <button onclick="startNewGame('pvp3')" class="p-3.5 rounded-xl bg-[#2f6f44] hover:bg-[#245735] text-white font-bold shadow-md border-b-4 border-[#193d25] transition flex flex-col items-center gap-1 cursor-pointer">
-                    <span class="text-2xl">👨‍👩‍👦</span>
-                    <span class="text-sm sm:text-base">3인용 대전</span>
-                    <span class="text-[10px] font-normal text-emerald-100">홍팀·청팀·녹팀</span>
-                </button>
+        <div class="bg-[#fbf5ea] max-w-md w-full rounded-2xl p-5 sm:p-6 shadow-2xl border-2 border-[#8c6239] text-center max-h-[92vh] overflow-y-auto">
+            <div class="text-3xl mb-1">🎲</div>
+            <h2 class="text-2xl font-bold font-traditional text-[#2b211b] mb-1">청사 윷놀이</h2>
+            <p class="text-xs text-[#6b533e] mb-3">게임 방식을 선택해주세요</p>
+
+            <div class="flex gap-1.5 mb-4">
+                <button id="setupTab_solo" class="setup-tab active" onclick="setSetupTab('solo')">🧍 1인 플레이</button>
+                <button id="setupTab_online" class="setup-tab" onclick="setSetupTab('online')">🌐 온라인 대전</button>
+                <button id="setupTab_local" class="setup-tab" onclick="setSetupTab('local')">👥 한 기기에서</button>
             </div>
 
-            <!-- 다른 기기와 실시간 온라인 대전 영역 -->
-            <div class="p-4 rounded-xl bg-[#f3e6ce] border border-[#d6c19c] mb-4 text-left space-y-3">
-                <div class="flex items-center justify-between">
-                    <span class="text-sm font-extrabold text-[#2b211b]">🌐 다른 기기와 실시간 대전</span>
-                    <span id="onlineEngineBadge" class="text-[11px] text-[#7c5836] font-semibold">실시간 연결</span>
+            <!-- 1인 플레이 -->
+            <div id="setupPanel_solo" class="text-left space-y-3.5">
+                <div>
+                    <div class="setup-label">누구와 할까요?</div>
+                    <div class="flex gap-2">
+                        <button class="opt-btn selected" data-group="soloOpp" data-value="ai" onclick="pickOpt(this)">🤖 AI와 대결<small>홍팀 vs 청팀(AI)</small></button>
+                        <button class="opt-btn" data-group="soloOpp" data-value="solo" onclick="pickOpt(this)">🧍 혼자서 연습<small>말 4개를 혼자 완주</small></button>
+                    </div>
                 </div>
-                <div class="grid grid-cols-2 gap-2">
-                    <button id="createOnlineRoomBtn" onclick="createOnlineRoom(2)" class="py-2.5 px-2.5 rounded-xl bg-[#2f5d3a] hover:bg-[#24492d] text-white font-bold text-xs sm:text-sm shadow border-b-4 border-[#1b3822] transition cursor-pointer">
-                        ➕ 2인 방 만들기
-                    </button>
-                    <button id="createOnlineRoom3Btn" onclick="createOnlineRoom(3)" class="py-2.5 px-2.5 rounded-xl bg-[#2f6f44] hover:bg-[#245735] text-white font-bold text-xs sm:text-sm shadow border-b-4 border-[#193d25] transition cursor-pointer">
-                        ➕ 3인 방 만들기
-                    </button>
+                <div>
+                    <div class="setup-label">윷놀이 종류</div>
+                    <div class="flex gap-2">
+                        <button class="opt-btn" data-group="soloRules" data-value="original" onclick="pickOpt(this)">📜 오리지널<small>도·개·걸·윷·모만<br>특수 칸 없음 · 바로 던지기</small></button>
+                        <button class="opt-btn selected" data-group="soloRules" data-value="variant" onclick="pickOpt(this)">✨ 바뀐 윷놀이<small>빽도·꽝·낙 · 천국·지옥·추락<br>파워 게이지</small></button>
+                    </div>
                 </div>
-                <div class="flex items-center gap-2">
-                    <input id="joinRoomCodeInput" type="text" maxlength="6" placeholder="방 코드 6자리 입력"
-                        class="flex-1 px-3 py-2 rounded-xl bg-white border border-[#bfa47a] text-sm font-bold tracking-widest uppercase text-center text-[#2b211b] focus:outline-none focus:ring-2 focus:ring-[#8c6239]" />
-                    <button id="joinOnlineRoomBtn" onclick="joinOnlineRoom()" class="px-4 py-2 rounded-xl bg-[#7c5836] hover:bg-[#634529] text-white font-bold text-sm shadow border-b-4 border-[#4b331e] transition cursor-pointer shrink-0">
-                        입장
-                    </button>
-                </div>
-
-                <p id="onlineModalMessage" class="hidden text-xs font-bold text-[#b8332a] text-center"></p>
+                <button class="setup-start bg-[#c83e37] hover:bg-[#b0322b] border-[#8c231e]" onclick="startSoloFromUI()">게임 시작</button>
             </div>
 
-            <button onclick="openRulesModal()" class="text-xs text-[#6b533e] underline hover:text-[#2b211b]">
+            <!-- 온라인 대전 -->
+            <div id="setupPanel_online" class="hidden text-left space-y-3.5">
+                <div class="p-3.5 rounded-xl bg-[#f3e6ce] border border-[#d6c19c] space-y-3">
+                    <div class="text-sm font-extrabold text-[#2b211b]">➕ 방 만들기</div>
+                    <div>
+                        <div class="setup-label">몇 명이서 할까요?</div>
+                    <div class="flex gap-2">
+                        <button class="opt-btn selected" data-group="onlineCount" data-value="2" onclick="pickOpt(this)">2명</button>
+                        <button class="opt-btn" data-group="onlineCount" data-value="3" onclick="pickOpt(this)">3명</button>
+                        <button class="opt-btn" data-group="onlineCount" data-value="4" onclick="pickOpt(this)">4명</button>
+                    </div>
+                    </div>
+                    <div>
+                        <div class="setup-label">윷놀이 종류</div>
+                    <div class="flex gap-2">
+                        <button class="opt-btn" data-group="onlineRules" data-value="original" onclick="pickOpt(this)">📜 오리지널<small>도·개·걸·윷·모만<br>특수 칸 없음 · 바로 던지기</small></button>
+                        <button class="opt-btn selected" data-group="onlineRules" data-value="variant" onclick="pickOpt(this)">✨ 바뀐 윷놀이<small>빽도·꽝·낙 · 천국·지옥·추락<br>파워 게이지</small></button>
+                    </div>
+                    </div>
+                    <button id="createOnlineRoomBtn" class="setup-start bg-[#2f5d3a] hover:bg-[#24492d] border-[#1b3822]" onclick="createOnlineRoomFromUI()">방 만들기</button>
+                </div>
+                <div class="p-3.5 rounded-xl bg-[#f3e6ce] border border-[#d6c19c] space-y-2.5">
+                    <div class="text-sm font-extrabold text-[#2b211b]">🔑 방 코드로 입장</div>
+                    <div class="flex items-center gap-2">
+                        <input id="joinRoomCodeInput" type="text" maxlength="6" placeholder="방 코드 6자리 입력"
+                            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-[#bfa47a] text-sm font-bold tracking-widest uppercase text-center text-[#2b211b] focus:outline-none focus:ring-2 focus:ring-[#8c6239]" />
+                        <button id="joinOnlineRoomBtn" onclick="joinOnlineRoom()" class="px-4 py-2 rounded-xl bg-[#7c5836] hover:bg-[#634529] text-white font-bold text-sm shadow border-b-4 border-[#4b331e] transition cursor-pointer shrink-0">
+                            입장
+                        </button>
+                    </div>
+                    <p class="text-[11px] text-[#6b533e]">인원과 윷놀이 종류는 방장이 정한 대로 적용됩니다.</p>
+                </div>
+            </div>
+
+            <!-- 한 기기에서 함께 -->
+            <div id="setupPanel_local" class="hidden text-left space-y-3.5">
+                <div>
+                    <div class="setup-label">몇 명이서 할까요?</div>
+                    <div class="flex gap-2">
+                        <button class="opt-btn selected" data-group="localCount" data-value="2" onclick="pickOpt(this)">2명</button>
+                        <button class="opt-btn" data-group="localCount" data-value="3" onclick="pickOpt(this)">3명</button>
+                        <button class="opt-btn" data-group="localCount" data-value="4" onclick="pickOpt(this)">4명</button>
+                    </div>
+                </div>
+                <div>
+                    <div class="setup-label">윷놀이 종류</div>
+                    <div class="flex gap-2">
+                        <button class="opt-btn" data-group="localRules" data-value="original" onclick="pickOpt(this)">📜 오리지널<small>도·개·걸·윷·모만<br>특수 칸 없음 · 바로 던지기</small></button>
+                        <button class="opt-btn selected" data-group="localRules" data-value="variant" onclick="pickOpt(this)">✨ 바뀐 윷놀이<small>빽도·꽝·낙 · 천국·지옥·추락<br>파워 게이지</small></button>
+                    </div>
+                </div>
+                <button class="setup-start bg-[#235789] hover:bg-[#1b456e] border-[#143454]" onclick="startLocalFromUI()">게임 시작</button>
+            </div>
+
+            <p id="onlineModalMessage" class="hidden mt-3 text-xs font-bold text-[#b8332a] text-center"></p>
+
+            <button onclick="openRulesModal()" class="mt-4 text-xs text-[#6b533e] underline hover:text-[#2b211b]">
                 윷놀이 규칙 먼저 보기
             </button>
         </div>
@@ -405,12 +465,19 @@
             </div>
             <div class="space-y-3 text-xs sm:text-sm text-[#3d2e24] leading-relaxed">
                 <div class="bg-[#f3e6ce] p-3 rounded-xl border border-[#dec79f]">
+                    <p class="font-bold text-[#7c2d12] mb-1">0. 윷놀이 종류</p>
+                    <ul class="list-disc list-inside space-y-0.5">
+                        <li><strong>📜 오리지널:</strong> 도·개·걸·윷·모만 나오고, 천국·지옥·추락 같은 특수 칸이 없습니다. 파워 게이지 없이 버튼을 눌러 바로 던집니다.</li>
+                        <li><strong>✨ 바뀐 윷놀이:</strong> 빽도·꽝·낙과 천국·지옥·추락 칸, 파워 게이지가 추가된 규칙입니다. 아래에서 <span class="px-1 rounded bg-[#b8332a] text-white text-[10px] font-bold">바뀐 윷놀이</span> 표시가 붙은 항목이 해당됩니다.</li>
+                    </ul>
+                </div>
+                <div class="bg-[#f3e6ce] p-3 rounded-xl border border-[#dec79f]">
                     <p class="font-bold text-[#7c2d12] mb-1">1. 윷가락 판정 (X 각인 앞면 기준)</p>
                     <ul class="list-disc list-inside space-y-0.5">
-                        <li><strong>도 (1칸):</strong> X 각인 앞면 3개 (일반 뒷면 1개)</li>
-                        <li><strong>빽도 (-1칸):</strong> X 각인 앞면 3개 중 <strong>'빽도' 표시 윷</strong>만 뒷면일 때</li>
-                        <li><strong>꽝 (턴 초기화):</strong> X 각인 앞면 3개 중 <strong>'꽝' 표시 윷</strong>만 뒷면일 때 발동하며, 이번 턴의 모든 행동과 패가 초기화되고 상대 차례로 넘어갑니다.</li>
-                        <li><strong>낙 (판 이탈 · 턴 초기화):</strong> 윷 던지기 버튼 위의 연한 노란색 게이지 바를 꾹 눌렀다 뗄 때, <strong>연한 초록색 안전 구간(60~84%) 안에 멈추면 낙이 0%</strong>로 절대 발생하지 않습니다. 안전 구간 밖에 멈추면 <strong>5% 확률로 윷가락 1개가 윷판 밖으로 굴러떨어지는 [낙]</strong>이 발생하며, 꽝과 동일하게 이번 턴의 모든 행동이 초기화되고 상대 차례로 넘어갑니다.</li>
+                        <li><strong>도 (1칸):</strong> X 각인 앞면 3개 (일반 뒷면 1개) · 오리지널에서는 앞면 3개가 모두 도</li>
+                        <li><span class="px-1 rounded bg-[#b8332a] text-white text-[10px] font-bold">바뀐 윷놀이</span> <strong>빽도 (-1칸):</strong> X 각인 앞면 3개 중 <strong>'빽도' 표시 윷</strong>만 뒷면일 때</li>
+                        <li><span class="px-1 rounded bg-[#b8332a] text-white text-[10px] font-bold">바뀐 윷놀이</span> <strong>꽝 (턴 초기화):</strong> X 각인 앞면 3개 중 <strong>'꽝' 표시 윷</strong>만 뒷면일 때 발동하며, 이번 턴의 모든 행동과 패가 초기화되고 상대 차례로 넘어갑니다.</li>
+                        <li><span class="px-1 rounded bg-[#b8332a] text-white text-[10px] font-bold">바뀐 윷놀이</span> <strong>낙 (판 이탈 · 턴 초기화):</strong> 윷 던지기 버튼 위의 연한 노란색 게이지 바를 꾹 눌렀다 뗄 때, <strong>연한 초록색 안전 구간(60~84%) 안에 멈추면 낙이 0%</strong>로 절대 발생하지 않습니다. 안전 구간 밖에 멈추면 <strong>5% 확률로 윷가락 1개가 윷판 밖으로 굴러떨어지는 [낙]</strong>이 발생하며, 꽝과 동일하게 이번 턴의 모든 행동이 초기화되고 상대 차례로 넘어갑니다.</li>
                         <li><strong>개 (2칸):</strong> X 각인 앞면 2개 (뒷면 2개)</li>
                         <li><strong>걸 (3칸):</strong> X 각인 앞면 1개 (뒷면 3개)</li>
                         <li><strong>윷 (4칸 + 한 번 더):</strong> X 각인 앞면 0개 (뒷면 4개)</li>
@@ -422,12 +489,16 @@
                     <p>한 바퀴를 돌아 맨 아래 <strong>도착 칸(6시 이중원)</strong>을 지나치면 즉시 완주합니다. 단, 말이 <strong>도착 칸에 정확히 멈춰 서 있는 상태</strong>에서는 <strong>반드시 '도'(1칸)가 나와야만 완주</strong>할 수 있습니다.</p>
                 </div>
                 <div class="bg-[#f3e6ce] p-3 rounded-xl border border-[#dec79f]">
+                    <p class="font-bold text-[#7c2d12] mb-1">⏱ 제한 시간 (45초)</p>
+                    <p>차례가 시작되거나 <strong>마지막 윷을 던진 뒤 45초</strong> 안에 말을 모두 쓰지 못하면, 남은 패는 <strong>자동으로 사용</strong>되고(남은 던지기 기회는 사라집니다) 다음 차례로 넘어갑니다. 윷을 한 번도 던지지 않았다면 <strong>대신 한 번 던져</strong> 줍니다. 남은 시간은 <strong>10초 전부터</strong> 화면에 표시됩니다.</p>
+                </div>
+                <div class="bg-[#f3e6ce] p-3 rounded-xl border border-[#dec79f]">
                     <p class="font-bold text-[#7c2d12] mb-1">3. 둥근 윷판 지름길 · 특수 칸 · 잡기 · 업기</p>
                     <ul class="list-disc list-inside space-y-0.5">
                         <li><strong>지름길:</strong> 우측(3시), 상단(12시), 정중앙 이중원 방에 멈추면 다음 이동 시 열십자 지름길로 질러갑니다.</li>
-                        <li><strong>천국 (좌측 상단 10시):</strong> 천국 칸에 정확히 도착하면 <strong>그 즉시 말이 완주</strong>합니다!</li>
-                        <li><strong>지옥 (좌측 하단 7시):</strong> 지옥 칸에 정확히 도착하면 말이 소멸되어 <strong>대기석(처음)으로 돌아갑니다</strong>.</li>
-                        <li><strong>추락 함정 (2곳):</strong> 우측 상단 추락 칸 → 아래 칸으로, 중앙 아래 추락 칸 → 우측 하단 외곽 칸으로 즉시 떨어집니다. (추락한 칸에서도 잡기/업기 적용)</li>
+                        <li><span class="px-1 rounded bg-[#b8332a] text-white text-[10px] font-bold">바뀐 윷놀이</span> <strong>천국 (좌측 상단 10시):</strong> 천국 칸에 정확히 도착하면 <strong>그 즉시 말이 완주</strong>합니다!</li>
+                        <li><span class="px-1 rounded bg-[#b8332a] text-white text-[10px] font-bold">바뀐 윷놀이</span> <strong>지옥 (좌측 하단 7시):</strong> 지옥 칸에 정확히 도착하면 말이 소멸되어 <strong>대기석(처음)으로 돌아갑니다</strong>.</li>
+                        <li><span class="px-1 rounded bg-[#b8332a] text-white text-[10px] font-bold">바뀐 윷놀이</span> <strong>추락 함정 (2곳):</strong> 우측 상단 추락 칸 → 아래 칸으로, 중앙 아래 추락 칸 → 우측 하단 외곽 칸으로 즉시 떨어집니다. (추락한 칸에서도 잡기/업기 적용)</li>
                         <li><strong>잡기:</strong> 상대 말이 있는 칸에 도착하면 상대 말을 대기석으로 돌려보내고 <strong>윷을 한 번 더</strong> 던집니다.</li>
                         <li><strong>업기:</strong> 내 말이 있는 칸에 도착하면 말을 업어서 함께 이동합니다.</li>
                     </ul>
@@ -471,6 +542,34 @@
         let onlineHeartbeatTimer = null;
         let onlineWatchTimer = null;
         const onlineInfo = { joined: 1, total: 2, hostSeenAt: 0, hostSilent: false, closed: false };
+
+        /* --------------------------------------------------------------------------
+           새로고침 후 재접속
+           - 이 탭(sessionStorage)에 방 코드 / 내 진영 / 접속 키를 저장해 두었다가,
+             새로고침하면 같은 방, 같은 진영으로 자동으로 다시 들어갑니다.
+           - 방장은 입장 슬롯과 마지막 게임 상태까지 저장해서 방을 그대로 복구합니다.
+           -------------------------------------------------------------------------- */
+        const SESSION_KEY = 'yut_online_session_v1';
+        const RESUME_MIN_TIME_MS = 15000; // 재접속한 내 차례에는 최소 15초를 보장
+        let onlineSession = null;
+        let hostSlotOwners = null;
+
+        function persistOnlineSession(payload) {
+            if (!onlineSession) return;
+            const data = { ...onlineSession, savedAt: Date.now() };
+            if (onlineSession.role === 'host') {
+                data.slotOwners = hostSlotOwners;
+                data.payload = payload || serializeGameState();
+                data.timerDeadlineAbs = state.timerDeadline;
+            }
+            try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(data)); } catch (e) { /* 저장 불가 환경 */ }
+        }
+
+        function clearOnlineSession() {
+            onlineSession = null;
+            hostSlotOwners = null;
+            try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+        }
 
         function hasCloudConfig() {
             return (typeof __firebase_config !== 'undefined' && __firebase_config) || Boolean(CUSTOM_FIREBASE_CONFIG);
@@ -542,6 +641,10 @@
                 turnStartPiecesSnapshot: JSON.stringify(state.turnStartPiecesSnapshot),
                 lastAction: state.lastAction ? JSON.stringify(state.lastAction) : null,
                 rev: state.rev || 0,
+                ruleset: state.ruleset,
+                timerRemainingMs: (state.timerDeadline === null || state.timerDeadline === undefined)
+                    ? null
+                    : Math.max(0, state.timerDeadline - Date.now()),
                 updatedAt: Date.now()
             };
         }
@@ -553,6 +656,7 @@
             }
             state.rev = (state.rev || 0) + 1;
             const payload = serializeGameState();
+            persistOnlineSession(payload);
 
             // 1) 6자리 코드 방: MQTT 서버 + 같은 브라우저 탭 채널로 전송
             if (roomLink) {
@@ -589,6 +693,7 @@
                 return;
             }
             state.rev = incomingRev;
+            if (data.ruleset && data.ruleset !== state.ruleset) applyRuleset(data.ruleset);
 
             let pendingKnockout = null;
             if (data.lastAction) {
@@ -611,6 +716,10 @@
             if (data.playerCount) state.playerCount = data.playerCount;
             state.currentTurn = data.currentTurn ?? 0;
             state.throwsLeft = data.throwsLeft ?? 1;
+            // 방 참가자 화면의 남은 시간도 현재 차례인 사람의 기기와 맞춤
+            state.timerDeadline = (data.timerRemainingMs === null || data.timerRemainingMs === undefined)
+                ? null
+                : Date.now() + data.timerRemainingMs;
             state.pendingMoves = data.pendingMoves ? JSON.parse(data.pendingMoves) : [];
             state.gameOver = Boolean(data.gameOver);
             state.pieces = data.pieces ? JSON.parse(data.pieces) : state.pieces;
@@ -626,6 +735,7 @@
             }
 
             renderAll();
+            if (onlineSession && onlineSession.role === 'host') persistOnlineSession();
 
             // 상대에게 잡힌 말이 날아가는 연출 (상태 반영 직후 재생)
             if (pendingKnockout) {
@@ -835,7 +945,7 @@
                 text = '🔴 방장이 방을 닫았습니다';
                 cls = 'text-red-300 font-bold';
             } else if (joined >= total) {
-                text = total === 3 ? '🟢 홍팀 · 청팀 · 녹팀 연결 완료' : '🟢 홍팀 · 청팀 연결 완료';
+                text = `🟢 ${TEAM_META.slice(0, total).map(m => m.name).join(' · ')} 연결 완료`;
                 cls = 'text-emerald-300 font-bold';
             } else {
                 text = `⏳ 입장 현황 (${joined}/${total}명)`;
@@ -851,16 +961,28 @@
         }
 
         /* ------------------------------ 방장 ------------------------------ */
-        function startRoomHost(playerCount = 2) {
+        function startRoomHost(playerCount = 2, resume = null, ruleset = 'variant') {
             window.leaveOnlineRoom();
-            const roomCode = generateRoomCode();
-            // 0: 방장(홍팀) / 1: 청팀 / 2: 녹팀 — 슬롯을 차지한 참가자 키를 기록
-            const slotOwners = { 0: 'HOST', 1: null, 2: null };
+            const roomCode = resume ? resume.roomCode : generateRoomCode();
+            const rulesKey = (resume && resume.payload && resume.payload.ruleset) ? resume.payload.ruleset : ruleset;
+            // 0: 방장(홍팀) / 1: 청팀 / 2: 녹팀 / 3: 황팀 — 슬롯을 차지한 참가자 키를 기록
+            const slotOwners = { 0: 'HOST', 1: null, 2: null, 3: null };
+            if (resume && resume.slotOwners) {
+                for (let t = 1; t < 4; t++) slotOwners[t] = resume.slotOwners[t] || null;
+            }
+            hostSlotOwners = slotOwners;
+            onlineSession = { role: 'host', roomCode, myTeam: 0, playerCount };
             const joinedCount = () => Object.entries(slotOwners)
                 .filter(([t, owner]) => Number(t) < playerCount && owner).length;
 
-            startNewGame('online', { roomCode, myTeam: 0, playerCount, skipModalClose: true });
-            onlineInfo.joined = 1;
+            startNewGame('online', { roomCode, myTeam: 0, playerCount, ruleset: rulesKey, skipModalClose: true });
+            if (resume && resume.payload) {
+                applyIncomingRemoteState(resume.payload, true);
+                if (state.timerDeadline !== null && state.timerDeadline !== undefined) {
+                    state.timerDeadline = Math.max(resume.timerDeadlineAbs || 0, Date.now() + RESUME_MIN_TIME_MS);
+                }
+            }
+            onlineInfo.joined = joinedCount();
             onlineInfo.total = playerCount;
             onlineInfo.hostSilent = false;
             onlineInfo.closed = false;
@@ -886,10 +1008,12 @@
                     }
                     onlineInfo.joined = joinedCount();
                     renderOnlineStatus();
+                    persistOnlineSession();
                     link.send('JOIN_ASSIGNED', {
                         clientKey: msg.clientKey,
                         assignedTeam: assigned,
                         playerCount,
+                        ruleset: state.ruleset,
                         joinedCount: onlineInfo.joined,
                         payload: serializeGameState()
                     });
@@ -918,13 +1042,18 @@
             setOnlineModalMessage('');
             updateOnlineBanner(roomCode, 0);
             renderOnlineStatus();
+            persistOnlineSession();
+            if (resume) {
+                renderAll();
+                link.send('PRESENCE', { joinedCount: onlineInfo.joined, playerCount, rev: state.rev || 0 });
+            }
             return roomCode;
         }
 
         /* ----------------------------- 참가자 ----------------------------- */
-        function startRoomGuest(roomCode) {
+        function startRoomGuest(roomCode, resumeKey = null) {
             window.leaveOnlineRoom();
-            const clientKey = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+            const clientKey = resumeKey || `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
             return new Promise((resolve, reject) => {
                 let joined = false;
@@ -961,8 +1090,13 @@
                             finished = true;
                             stopTimers();
 
-                            startNewGame('online', { roomCode, myTeam: assignedTeam, playerCount: total, skipModalClose: true });
+                            startNewGame('online', { roomCode, myTeam: assignedTeam, playerCount: total, ruleset: msg.ruleset, skipModalClose: true });
                             applyIncomingRemoteState(msg.payload, true);
+                            if (resumeKey && state.currentTurn === assignedTeam && state.timerDeadline !== null && state.timerDeadline !== undefined) {
+                                state.timerDeadline = Math.max(state.timerDeadline, Date.now() + RESUME_MIN_TIME_MS);
+                            }
+                            onlineSession = { role: 'guest', roomCode, clientKey, myTeam: assignedTeam, playerCount: total };
+                            persistOnlineSession();
 
                             onlineInfo.joined = msg.joinedCount || (assignedTeam + 1);
                             onlineInfo.total = total;
@@ -1009,6 +1143,7 @@
                         renderOnlineStatus();
                     } else if (msg.type === 'ROOM_CLOSED') {
                         onlineInfo.closed = true;
+                        clearOnlineSession();
                         renderOnlineStatus();
                     }
                 });
@@ -1025,7 +1160,9 @@
 
                 timeoutTimer = setTimeout(() => {
                     if (joined) return;
-                    if (link.mqttState === 'failed') {
+                    if (resumeKey) {
+                        fail('이전 방에 다시 연결하지 못했습니다. 방장이 방을 닫았거나 접속이 끊겼을 수 있어요.');
+                    } else if (link.mqttState === 'failed') {
                         fail('실시간 서버에 연결할 수 없습니다. 같은 브라우저의 다른 탭에서 만든 방만 입장할 수 있어요. 방 코드를 확인해주세요.');
                     } else {
                         fail('해당 6자리 방 코드를 찾을 수 없습니다. 방장이 먼저 방을 만들었는지 확인해주세요.');
@@ -1128,7 +1265,7 @@
         function receiveChat(msg) {
             const text = String(msg.text || '').trim().slice(0, 100);
             const team = Number(msg.team);
-            if (!text || ![0, 1, 2].includes(team) || team === state.myTeam) return;
+            if (!text || ![0, 1, 2, 3].includes(team) || team === state.myTeam) return;
             appendChatMessage(team, text, false);
             if (!chatState.open) {
                 chatState.unread += 1;
@@ -1163,7 +1300,7 @@
         /* --------------------------------------------------------------------------
            방 만들기 / 입장 / 나가기
            -------------------------------------------------------------------------- */
-        window.createOnlineRoom = async function (playerCount = 2) {
+        window.createOnlineRoom = async function (playerCount = 2, ruleset = 'variant') {
             const btn2 = document.getElementById('createOnlineRoomBtn');
             const btn3 = document.getElementById('createOnlineRoom3Btn');
             try {
@@ -1171,14 +1308,14 @@
                 if (btn3) btn3.disabled = true;
                 setOnlineModalMessage(`${playerCount}인 온라인 방을 생성하는 중입니다...`, false);
 
-                if (hasCloudConfig()) {
+                if (hasCloudConfig() && playerCount <= 3) {
                     try {
                         const user = await initOnlineBackend();
                         if (user) {
                             const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
                             window.leaveOnlineRoom();
                             const roomCode = generateRoomCode();
-                            startNewGame('online', { roomCode, myTeam: 0, playerCount, skipModalClose: true });
+                            startNewGame('online', { roomCode, myTeam: 0, playerCount, ruleset, skipModalClose: true });
                             onlineInfo.joined = 1;
                             onlineInfo.total = playerCount;
                             onlineInfo.closed = false;
@@ -1206,7 +1343,7 @@
                     }
                 }
 
-                startRoomHost(playerCount);
+                startRoomHost(playerCount, null, ruleset);
             } catch (err) {
                 setOnlineModalMessage(err.message || '방 생성에 실패했습니다. 잠시 후 다시 시도해주세요.');
             } finally {
@@ -1285,6 +1422,7 @@
                 roomUnsubscribe = null;
             }
             closeRoomLink(true);
+            clearOnlineSession();
             state.roomCode = null;
             state.myTeam = null;
             const bar = document.getElementById('onlineStatusBar');
@@ -1300,12 +1438,38 @@
 
             bar.classList.remove('hidden');
             codeEl.textContent = roomCode;
-            const roleLabels = ['내 진영: 홍팀 (1번)', '내 진영: 청팀 (2번)', '내 진영: 녹팀 (3번)'];
-            const roleBg = ['bg-[#c83e37]', 'bg-[#235789]', 'bg-[#2f6f44]'];
+            const roleLabels = ['내 진영: 홍팀 (1번)', '내 진영: 청팀 (2번)', '내 진영: 녹팀 (3번)', '내 진영: 황팀 (4번)'];
+            const roleBg = ['bg-[#c83e37]', 'bg-[#235789]', 'bg-[#2f6f44]', 'bg-[#b7791f]'];
             roleEl.textContent = roleLabels[myTeam] || '내 진영: 홍팀';
             roleEl.className = `px-2 py-0.5 rounded text-white font-bold ${roleBg[myTeam] || 'bg-[#c83e37]'}`;
             updateChatVisibility();
         }
+
+        // 페이지가 열릴 때 이전 온라인 대국이 남아 있으면 같은 방 · 같은 진영으로 복귀
+        window.tryResumeOnlineSession = function () {
+            if (hasCloudConfig()) return;
+            let saved = null;
+            try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { saved = null; }
+            if (!saved || !saved.roomCode || !saved.role) return;
+
+            setOnlineModalMessage('이전 대국에 다시 연결하는 중입니다...', false);
+            if (saved.role === 'host') {
+                try {
+                    startRoomHost(saved.playerCount || 2, saved);
+                } catch (err) {
+                    clearOnlineSession();
+                    setOnlineModalMessage('이전 방을 복구하지 못했습니다. 새로 시작해주세요.');
+                }
+            } else if (saved.clientKey) {
+                startRoomGuest(saved.roomCode, saved.clientKey).catch((err) => {
+                    clearOnlineSession();
+                    setOnlineModalMessage(err.message || '이전 방에 다시 연결하지 못했습니다.');
+                });
+            } else {
+                clearOnlineSession();
+                setOnlineModalMessage('');
+            }
+        };
 
         window.copyRoomCode = function () {
             if (!state.roomCode) return;
@@ -1457,13 +1621,32 @@
             22: 27
         };
 
-        const CHURAK_MAP = {
-            8: 6,
-            27: 2
+        /* 윷놀이 종류: 오리지널 / 바뀐 윷놀이 (특수 칸 · 빽도 · 꽝 · 낙 · 파워 게이지) */
+        const RULESETS = {
+            original: { key: 'original', name: '오리지널 윷놀이', special: false, backdo: false, fail: false, gauge: false },
+            variant: { key: 'variant', name: '바뀐 윷놀이', special: true, backdo: true, fail: true, gauge: true }
         };
+        const CHURAK_FULL = { 8: 6, 27: 2 };
+        // 규칙에 따라 applyRuleset() 이 바꿉니다. (오리지널: 특수 칸 없음)
+        let CHURAK_MAP = { ...CHURAK_FULL };
+        let HEAVEN_NODE = 13;
+        let HELL_NODE = 18;
 
-        const HEAVEN_NODE = 13;
-        const HELL_NODE = 18;
+        function applyRuleset(key) {
+            const rules = RULESETS[key] || RULESETS.variant;
+            state.ruleset = rules.key;
+            state.rules = rules;
+            CHURAK_MAP = rules.special ? { ...CHURAK_FULL } : {};
+            HEAVEN_NODE = rules.special ? 13 : -1;
+            HELL_NODE = rules.special ? 18 : -1;
+
+            const track = document.getElementById('yutGaugeTrack');
+            const note = document.getElementById('gaugeOriginalNote');
+            if (track) track.classList.toggle('hidden', !rules.gauge);
+            if (note) note.classList.toggle('hidden', rules.gauge);
+            const badge = document.getElementById('rulesetBadge');
+            if (badge) badge.textContent = rules.key === 'original' ? '📜 오리지널' : '✨ 바뀐 윷놀이';
+        }
 
         const FALLBACK_PREV = {
             0: 19,
@@ -1482,7 +1665,8 @@
         const TEAM_META = [
             { id: 0, name: '홍팀', short: '홍', hex: '#c83e37', bgClass: 'bg-[#c83e37]', hoverClass: 'hover:bg-[#b0322b]', borderClass: 'border-[#8c231e]', textClass: 'text-[#b8332a]', activeCardClass: 'bg-[#fff0ef] border-[#c83e37] ring-4 ring-[#c83e37]/25 shadow-lg scale-[1.03]' },
             { id: 1, name: '청팀', short: '청', hex: '#235789', bgClass: 'bg-[#235789]', hoverClass: 'hover:bg-[#1b456e]', borderClass: 'border-[#143454]', textClass: 'text-[#235789]', activeCardClass: 'bg-[#ebf4fd] border-[#235789] ring-4 ring-[#235789]/25 shadow-lg scale-[1.03]' },
-            { id: 2, name: '녹팀', short: '녹', hex: '#2f6f44', bgClass: 'bg-[#2f6f44]', hoverClass: 'hover:bg-[#245735]', borderClass: 'border-[#193d25]', textClass: 'text-[#2f6f44]', activeCardClass: 'bg-[#ecfdf3] border-[#2f6f44] ring-4 ring-[#2f6f44]/25 shadow-lg scale-[1.03]' }
+            { id: 2, name: '녹팀', short: '녹', hex: '#2f6f44', bgClass: 'bg-[#2f6f44]', hoverClass: 'hover:bg-[#245735]', borderClass: 'border-[#193d25]', textClass: 'text-[#2f6f44]', activeCardClass: 'bg-[#ecfdf3] border-[#2f6f44] ring-4 ring-[#2f6f44]/25 shadow-lg scale-[1.03]' },
+            { id: 3, name: '황팀', short: '황', hex: '#b7791f', bgClass: 'bg-[#b7791f]', hoverClass: 'hover:bg-[#9a6412]', borderClass: 'border-[#7c5210]', textClass: 'text-[#9a6412]', activeCardClass: 'bg-[#fff8e6] border-[#b7791f] ring-4 ring-[#b7791f]/25 shadow-lg scale-[1.03]' }
         ];
 
         function getTeamMeta(team) {
@@ -1490,8 +1674,8 @@
         }
 
         const state = {
-            mode: 'ai',           // 'ai' | 'pvp' | 'pvp3' | 'online'
-            playerCount: 2,       // 2인 또는 3인
+            mode: 'ai',           // 'ai' | 'solo' | 'pvp' | 'online'
+            playerCount: 2,       // 1인(혼자서) ~ 4인
             roomCode: null,
             myTeam: null,         // 온라인 모드일 때 내 진영 (0: 홍팀, 1: 청팀, 2: 녹팀)
             lastAction: null,
@@ -1504,14 +1688,19 @@
             selectedPieceKey: null, // 'waiting' | 'board-{pos}'
             isAnimating: false,
             remoteAnimating: false, // 온라인: 다른 참가자의 이동 연출을 재생 중
+            timerDeadline: null,    // 제한 시간 종료 시각 (null: 타이머 없음)
+            autoPlaying: false,     // 시간 초과로 자동 진행 중
             gameOver: false,
             lastSticks: [true, false, false, false],
-            pieces: [[], [], []],
+            pieces: [[], [], [], []],
+            ruleset: 'variant',
+            rules: RULESETS.variant,
+            throwCount: 0,
             turnStartPiecesSnapshot: null
         };
 
         function canLocalUserAct() {
-            if (state.isAnimating || state.gameOver) return false;
+            if (state.isAnimating || state.gameOver || state.autoPlaying) return false;
             if (state.mode === 'ai') return state.currentTurn === 0;
             if (state.mode === 'online') return state.currentTurn === state.myTeam;
             return true;
@@ -1678,6 +1867,13 @@
             if (!canLocalUserAct()) return;
             if (gaugeState.charging) return;
 
+            // 오리지널 규칙: 게이지 없이 버튼을 누르면 바로 던짐
+            if (!state.rules.gauge) {
+                ensureAudio();
+                performThrow({ isNak: false });
+                return;
+            }
+
             ensureAudio();
             hideGaugeFeedback();
             gaugeState.charging = true;
@@ -1731,7 +1927,7 @@
         function rollYutSticks(options = {}) {
             const sticks = [0, 1, 2, 3].map(() => Math.random() < 0.55);
 
-            if (options.isNak) {
+            if (options.isNak && state.rules.fail) {
                 return { sticks, code: 'NAK', name: '낙', steps: 0, bonus: false };
             }
 
@@ -1749,17 +1945,19 @@
             if (frontCount === 2) {
                 return { sticks, code: 'GAE', name: '개', steps: 2, bonus: false };
             }
-            if (!sticks[0]) {
+            if (!sticks[0] && state.rules.backdo) {
                 return { sticks, code: 'BACKDO', name: '빽도', steps: -1, bonus: false };
             }
-            if (!sticks[3]) {
+            if (!sticks[3] && state.rules.fail) {
                 return { sticks, code: 'KKWANG', name: '꽝', steps: 0, bonus: false };
             }
             return { sticks, code: 'DO', name: '도', steps: 1, bonus: false };
         }
 
         function switchTurn() {
+            state.autoPlaying = false;
             state.currentTurn = (state.currentTurn + 1) % state.playerCount;
+            resetTurnTimer();
             state.throwsLeft = 1;
             state.pendingMoves = [];
             state.selectedMoveId = null;
@@ -1780,6 +1978,7 @@
         }
 
         function performThrow(options = {}) {
+            state.throwCount = (state.throwCount || 0) + 1;
             state.isAnimating = true;
             state.throwsLeft -= 1;
             playWoodSound();
@@ -1842,6 +2041,8 @@
                 if (!state.selectedMoveId) {
                     state.selectedMoveId = moveId;
                 }
+                if (state.autoPlaying) state.timerDeadline = null; // 자동 진행 중에는 타이머 없음
+                else resetTurnTimer(); // 마지막 윷을 던진 시점 기준으로 다시 45초
 
                 const bonusText = isYutOrMo ? ' (한 번 더!)' : '';
                 addLog(`${teamName}이(가) 윷을 던져 [${outcome.name}]이(가) 나왔습니다.${bonusText}`);
@@ -1868,6 +2069,9 @@
 
                 if (state.mode === 'ai' && state.currentTurn === 1 && !state.gameOver) {
                     setTimeout(runAiStep, 750);
+                }
+                if (state.autoPlaying && !state.gameOver) {
+                    setTimeout(autoPlayStep, 700); // 자동으로 던진 윷의 패를 이어서 사용
                 }
             }, 600);
         }
@@ -1945,11 +2149,11 @@
                         <span class="text-[11px] font-black text-[#704b24]/85 leading-none">✕</span>
                         <span class="text-[11px] font-black text-[#704b24]/85 leading-none">✕</span>
                     `;
-                } else if (idx === 0) {
+                } else if (idx === 0 && state.rules.backdo) {
                     stick.innerHTML = `
                         <span class="px-1 py-0.5 rounded bg-[#b8332a]/90 text-[#fff7e6] text-[10px] font-black font-traditional leading-tight tracking-tighter shadow-xs">빽<br>도</span>
                     `;
-                } else if (idx === 3) {
+                } else if (idx === 3 && state.rules.fail) {
                     stick.innerHTML = `
                         <span class="px-1 py-0.5 rounded bg-[#3b2618]/90 text-[#ffd166] text-[11px] font-black font-traditional leading-none shadow-xs">꽝</span>
                     `;
@@ -2591,6 +2795,7 @@
                             const isCaptureBonusAllowed = usedMove.code !== 'YUT' && usedMove.code !== 'MO';
                             if (isCaptureBonusAllowed) {
                                 state.throwsLeft += 1;
+                                resetTurnTimer();
                                 addLog(`⚔️ ${teamName}이(가) [${usedMove.name}]로 상대 말 ${capturedCount}개를 잡고 윷을 한 번 더 던집니다! (남은 기회 ${state.throwsLeft}회)`);
                             } else {
                                 addLog(`⚔️ ${teamName}이(가) [${usedMove.name}]로 상대 말 ${capturedCount}개를 잡았습니다! (${usedMove.name} 보너스로 진행)`);
@@ -2650,6 +2855,9 @@
 
                         if (state.mode === 'ai' && team === 1 && !state.gameOver) {
                             setTimeout(runAiStep, 700);
+                        }
+                        if (state.autoPlaying && !state.gameOver) {
+                            setTimeout(autoPlayStep, 650);
                         }
                     };
 
@@ -2726,7 +2934,177 @@
             if (state.mode === 'ai' && team === 1 && !state.gameOver) {
                 setTimeout(runAiStep, 700);
             }
+            if (state.autoPlaying && !state.gameOver) {
+                setTimeout(autoPlayStep, 650);
+            }
         }
+
+        /* ==========================================================================
+           6-1. 제한 시간 (차례 시작 / 마지막 윷 던진 뒤 45초, 10초 전부터 화면 표시)
+           - 시간이 지나면 남은 던지기 기회는 포기하고, 가진 패를 자동으로 모두 쓴 뒤 차례를 넘깁니다.
+           - 온라인에서는 현재 차례인 사람의 기기가 시간을 재고 자동 진행하며,
+             다른 참가자 화면에는 상태 동기화로 남은 시간이 함께 전달됩니다.
+           ========================================================================== */
+        let TURN_LIMIT_MS = 45000;
+        const TURN_WARN_MS = 10000;
+        let lastTimerSecond = null;
+
+        function resetTurnTimer() {
+            state.timerDeadline = Date.now() + TURN_LIMIT_MS;
+        }
+
+        function isTimerOwner() {
+            if (state.mode === 'ai') return state.currentTurn === 0;
+            if (state.mode === 'online') return state.currentTurn === state.myTeam;
+            return true;
+        }
+
+        function timerIsRunning() {
+            if (state.gameOver || state.autoPlaying || state.mode === 'solo') return false;
+            if (state.timerDeadline === null || state.timerDeadline === undefined) return false;
+            if (state.mode === 'ai' && state.currentTurn !== 0) return false;
+            return true;
+        }
+
+        function chooseAutoMove(team) {
+            let best = null;
+            let bestScore = -Infinity;
+            for (const move of state.pendingMoves) {
+                for (const g of getMovableGroups(team, move.steps)) {
+                    let score = 0;
+                    if (g.dest.status === 'goal' || g.dest.pos === HEAVEN_NODE) {
+                        score += 125 * g.pieces.length;
+                    } else if (g.dest.pos === HELL_NODE) {
+                        score -= 130 * g.pieces.length;
+                    } else {
+                        const rawPos = g.dest.pos;
+                        const tPos = CHURAK_MAP[rawPos] !== undefined ? CHURAK_MAP[rawPos] : rawPos;
+                        let oppCount = 0;
+                        for (let t = 0; t < state.playerCount; t++) {
+                            if (t === team) continue;
+                            oppCount += state.pieces[t].filter(p => p.status === 'board' && p.pos === tPos).length;
+                        }
+                        const ownCount = state.pieces[team].filter(p => p.status === 'board' && p.pos === tPos && !g.pieces.includes(p)).length;
+                        if (CHURAK_MAP[rawPos] !== undefined) score -= (rawPos === 27 ? 55 : 22);
+                        if (oppCount > 0) score += 95 * oppCount;
+                        if (ownCount > 0) score += 35;
+                        if (tPos === 5 || tPos === 10 || tPos === 22) score += 28;
+                        if (g.type === 'waiting') score += 18;
+                        score += move.steps * 3;
+                    }
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = { move, group: g };
+                    }
+                }
+            }
+            return best;
+        }
+
+        function autoPlayStep() {
+            if (!state.autoPlaying) return;
+            if (state.gameOver) {
+                state.autoPlaying = false;
+                return;
+            }
+            if (state.isAnimating) {
+                setTimeout(autoPlayStep, 300);
+                return;
+            }
+            const team = state.currentTurn;
+            state.throwsLeft = 0; // 시간 초과: 남은 던지기 기회는 사라짐
+
+            const best = state.pendingMoves.length > 0 ? chooseAutoMove(team) : null;
+            if (!best) {
+                if (state.pendingMoves.length > 0) {
+                    addLog(`${getTeamMeta(team).name}의 남은 패로 이동할 수 있는 말이 없어 차례를 넘깁니다.`);
+                }
+                switchTurn(); // autoPlaying 해제 + 새 타이머
+                return;
+            }
+
+            state.selectedMoveId = best.move.id;
+            state.selectedPieceKey = best.group.type === 'waiting' ? 'waiting' : `board-${best.group.rep.pos}`;
+            renderAll();
+            setTimeout(() => {
+                if (!state.autoPlaying || state.gameOver) return;
+                executeMoveGroup(best.group);
+            }, 350);
+        }
+
+        function handleTurnTimeout() {
+            if (state.gameOver || state.autoPlaying) return;
+            if (state.isAnimating) {
+                state.timerDeadline = Date.now() + 400; // 연출이 끝난 뒤 다시 확인
+                return;
+            }
+            const team = state.currentTurn;
+            // 던지기 게이지를 누르고 있던 중이라면 던지지 않고 조용히 취소
+            if (gaugeState.charging) {
+                gaugeState.charging = false;
+                if (gaugeState.rafId) {
+                    cancelAnimationFrame(gaugeState.rafId);
+                    gaugeState.rafId = null;
+                }
+                updateGaugeVisual(0);
+            }
+            addLog(`⏰ ${getTeamMeta(team).name}이(가) 제한 시간(${Math.round(TURN_LIMIT_MS / 1000)}초)을 넘겨 자동으로 진행합니다.`);
+            playFailSound();
+            const needsAutoThrow = state.pendingMoves.length === 0 && state.throwsLeft > 0;
+            state.autoPlaying = true;
+            state.timerDeadline = null;
+            state.selectedMoveId = null;
+            state.selectedPieceKey = null;
+            renderAll();
+            if (needsAutoThrow) {
+                // 아직 윷을 한 번도 던지지 않았다면 대신 한 번 던져 줍니다.
+                addLog(`🎲 ${getTeamMeta(team).name}이(가) 윷을 던지지 않아 대신 던집니다.`);
+                const autoThrow = () => {
+                    if (!state.autoPlaying || state.gameOver) return;
+                    if (state.isAnimating) { setTimeout(autoThrow, 250); return; }
+                    performThrow();
+                };
+                setTimeout(autoThrow, 500);
+            } else {
+                setTimeout(autoPlayStep, 400);
+            }
+        }
+
+        function timerTick() {
+            const badge = document.getElementById('turnTimerBadge');
+            const textEl = document.getElementById('turnTimerText');
+            if (!badge || !textEl) return;
+
+            if (!timerIsRunning()) {
+                badge.classList.add('hidden');
+                lastTimerSecond = null;
+                return;
+            }
+
+            const remain = state.timerDeadline - Date.now();
+            if (remain <= TURN_WARN_MS) {
+                const secs = Math.max(0, Math.ceil(remain / 1000));
+                const teamName = getTeamMeta(state.currentTurn).name;
+                const mine = state.mode === 'online' ? state.currentTurn === state.myTeam : true;
+                textEl.textContent = `${teamName} ${secs}초 남음`;
+                badge.classList.remove('hidden');
+                badge.classList.toggle('animate-pulse', secs <= 5);
+                badge.style.background = secs <= 5 ? '#991b1b' : '#b8332a';
+                if (secs !== lastTimerSecond) {
+                    lastTimerSecond = secs;
+                    if (mine && secs > 0 && secs <= 5) playTone(880, 'square', 0.06, 0.07, 0);
+                }
+            } else {
+                badge.classList.add('hidden');
+                lastTimerSecond = null;
+            }
+
+            if (remain <= 0 && isTimerOwner()) {
+                handleTurnTimeout();
+            }
+        }
+
+        setInterval(timerTick, 200);
 
         /* ==========================================================================
            7. AI 전략 엔진 (청팀)
@@ -2762,8 +3140,7 @@
                         const oppCount = state.pieces[0].filter(p => p.status === 'board' && p.pos === tPos).length;
                         const ownCount = state.pieces[1].filter(p => p.status === 'board' && p.pos === tPos).length;
 
-                        if (rawPos === 27) score -= 55;
-                        else if (rawPos === 8) score -= 22;
+                        if (CHURAK_MAP[rawPos] !== undefined) score -= (rawPos === 27 ? 55 : 22);
                         if (oppCount > 0) score += 95 * oppCount;
                         if (ownCount > 0) score += 35;
                         if (tPos === 5 || tPos === 10 || tPos === 22) score += 28;
@@ -2879,6 +3256,7 @@
             }));
             svg.appendChild(startGuide);
 
+            if (state.rules.special) {
             const churak1From = BOARD_NODES[8];
             const churak1To = BOARD_NODES[6];
             const churakGuide1 = createEl('g', {});
@@ -3039,6 +3417,7 @@
             hellText.textContent = '지옥';
             hellDecor.appendChild(hellText);
             svg.appendChild(hellDecor);
+            }
 
             const isHumanTurn = canLocalUserAct();
             const allMoveOptions = [];
@@ -3347,9 +3726,11 @@
                 throwBtn.className = `${baseBtnLayout} text-white/70 bg-stone-400 cursor-not-allowed`;
             } else if (!isHumanTurn) {
                 throwBtn.disabled = true;
-                const waitingOpponentText = state.mode === 'online'
+                const waitingOpponentText = state.autoPlaying
+                    ? '시간 초과<br>자동 진행 중...'
+                    : state.mode === 'online'
                     ? `${teamName} 차례<br>기다리는 중...`
-                    : '청팀(AI)<br>생각 중...';
+                    : (state.mode === 'ai' && state.currentTurn !== 0 ? '청팀(AI)<br>생각 중...' : '진행 중...');
                 throwBtn.innerHTML = `<span class="pointer-events-none select-none">${waitingOpponentText}</span>`;
                 throwBtn.className = `${baseBtnLayout} text-white bg-stone-500/80 cursor-not-allowed`;
             } else if (state.throwsLeft > 0 && !state.isAnimating) {
@@ -3389,13 +3770,14 @@
 
         function renderBoardCorners() {
             const isHumanTurn = canLocalUserAct();
-            const greenContainer = document.getElementById('boardCornerTeam2');
-            if (greenContainer) {
-                if (state.playerCount >= 3) {
-                    greenContainer.classList.remove('hidden');
+            for (let t = 0; t < 4; t++) {
+                const c = document.getElementById(`boardCornerTeam${t}`);
+                if (!c) continue;
+                if (t >= state.playerCount) {
+                    c.classList.add('hidden');
+                    c.innerHTML = '';
                 } else {
-                    greenContainer.classList.add('hidden');
-                    greenContainer.innerHTML = '';
+                    c.classList.remove('hidden');
                 }
             }
 
@@ -3405,7 +3787,7 @@
                 container.innerHTML = '';
 
                 const tMeta = getTeamMeta(t);
-                const isHorizontalBar = (t === 2);
+                const isHorizontalBar = (t >= 2);
                 const isCurrent = state.currentTurn === t;
                 const waitingPieces = state.pieces[t].filter(p => p.status === 'waiting');
                 const boardPieces = state.pieces[t].filter(p => p.status === 'board');
@@ -3501,7 +3883,13 @@
             if (mode !== 'online' && window.leaveOnlineRoom) {
                 window.leaveOnlineRoom();
             }
-            const resolvedPlayerCount = options.playerCount || (mode === 'pvp3' ? 3 : 2);
+            const resolvedPlayerCount = mode === 'solo'
+                ? 1
+                : (mode === 'ai'
+                    ? 2
+                    : Math.min(4, Math.max(2, options.playerCount || (mode === 'pvp3' ? 3 : 2))));
+            applyRuleset(options.ruleset || 'variant');
+            state.throwCount = 0;
             state.mode = mode;
             state.playerCount = resolvedPlayerCount;
             state.roomCode = options.roomCode || null;
@@ -3516,11 +3904,12 @@
             state.selectedPieceKey = null;
             state.isAnimating = false;
             state.remoteAnimating = false;
+            state.autoPlaying = false;
             state.gameOver = false;
             state.lastSticks = [true, false, false, false];
             updateGaugeVisual(0);
 
-            state.pieces = [0, 1, 2].map(teamId =>
+            state.pieces = [0, 1, 2, 3].map(teamId =>
                 [0, 1, 2, 3].map(id => ({ id, team: teamId, status: 'waiting', pos: null, prevPos: null }))
             );
             state.turnStartPiecesSnapshot = clonePiecesSnapshot(state.pieces);
@@ -3532,24 +3921,67 @@
             const logEl = document.getElementById('gameLog');
             if (logEl) logEl.innerHTML = '';
 
+            const rulesName = state.rules.name;
             const modeLabel = mode === 'ai'
-                ? '1인용 AI 대전'
-                : (mode === 'pvp3'
-                    ? '3인용 함께하기 (홍팀·청팀·녹팀)'
+                ? `1인 플레이 · AI 대결 (${rulesName})`
+                : (mode === 'solo'
+                    ? `1인 플레이 · 혼자서 연습 (${rulesName})`
                     : (mode === 'online'
-                        ? `${resolvedPlayerCount}인 온라인 대전 (방 코드: ${state.roomCode})`
-                        : '2인용 함께하기'));
+                        ? `${resolvedPlayerCount}인 온라인 대전 · ${rulesName} (방 코드: ${state.roomCode})`
+                        : `${resolvedPlayerCount}인 한 기기 함께하기 · ${rulesName}`));
             addLog(`${modeLabel} 대국이 시작되었습니다.`);
+            resetTurnTimer();
             renderAll();
         }
 
         function showWinModal(winnerTeam) {
             const tMeta = getTeamMeta(winnerTeam);
             const name = winnerTeam === 1 && state.mode === 'ai' ? '청팀 (AI)' : tMeta.name;
-            document.getElementById('winTitle').textContent = `🎉 ${name} 승리!`;
+            if (state.mode === 'solo') {
+                document.getElementById('winTitle').textContent = '🎉 혼자서 완주 성공!';
+                document.getElementById('winSubtitle').textContent = `4개의 말이 모두 완주했습니다. (윷을 총 ${state.throwCount}번 던졌어요)`;
+            } else {
+                document.getElementById('winTitle').textContent = `🎉 ${name} 승리!`;
+                document.getElementById('winSubtitle').textContent = '4개의 말이 모두 무사히 완주했습니다.';
+            }
             document.getElementById('winTitle').className = `text-2xl font-black font-traditional mb-1 ${tMeta.textClass}`;
             document.getElementById('winModal').classList.remove('hidden');
             playCaptureSound();
+        }
+
+        /* ----- 게임 시작 설정 모달 (1인 플레이 / 온라인 대전 / 한 기기) ----- */
+        const setupSel = {
+            soloOpp: 'ai', soloRules: 'variant',
+            onlineCount: '2', onlineRules: 'variant',
+            localCount: '2', localRules: 'variant'
+        };
+
+        function pickOpt(btn) {
+            const group = btn.dataset.group;
+            setupSel[group] = btn.dataset.value;
+            document.querySelectorAll(`[data-group="${group}"]`).forEach(b => b.classList.toggle('selected', b === btn));
+        }
+
+        function setSetupTab(tab) {
+            ['solo', 'online', 'local'].forEach(name => {
+                const panel = document.getElementById(`setupPanel_${name}`);
+                const tabBtn = document.getElementById(`setupTab_${name}`);
+                if (panel) panel.classList.toggle('hidden', name !== tab);
+                if (tabBtn) tabBtn.classList.toggle('active', name === tab);
+            });
+            if (typeof setOnlineModalMessage === 'function') setOnlineModalMessage('');
+        }
+
+        function startSoloFromUI() {
+            startNewGame(setupSel.soloOpp === 'solo' ? 'solo' : 'ai', { ruleset: setupSel.soloRules });
+        }
+
+        function startLocalFromUI() {
+            startNewGame('pvp', { playerCount: Number(setupSel.localCount), ruleset: setupSel.localRules });
+        }
+
+        function createOnlineRoomFromUI() {
+            if (window.createOnlineRoom) window.createOnlineRoom(Number(setupSel.onlineCount), setupSel.onlineRules);
         }
 
         function openModeModal() {
@@ -3567,11 +3999,13 @@
 
         window.onload = function () {
             state.playerCount = 2;
-            state.pieces = [0, 1, 2].map(teamId =>
+            applyRuleset(state.ruleset);
+            state.pieces = [0, 1, 2, 3].map(teamId =>
                 [0, 1, 2, 3].map(id => ({ id, team: teamId, status: 'waiting', pos: null, prevPos: null }))
             );
             state.turnStartPiecesSnapshot = clonePiecesSnapshot(state.pieces);
             renderAll();
+            if (window.tryResumeOnlineSession) window.tryResumeOnlineSession();
         };
     </script>
 </body>
